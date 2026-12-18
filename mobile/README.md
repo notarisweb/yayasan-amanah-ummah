@@ -20,3 +20,6 @@ Pull-to-refresh updates parent status and school news. Staff self-reported atten
 - Desain orisinal dengan kartu ringkasan, menu cepat, navigasi bawah, dashboard sesuai peran, serta tema yang konsisten pada login, jadwal, perizinan, notifikasi dan Humas AI.
 - Tidak mengubah endpoint, hak akses, penyimpanan sesi, atau mekanisme pengiriman notifikasi. Data ditampilkan dari akun yang aktif, bukan angka contoh.
 - APK ini masih preview debug. Uji tampilan dan interaksi di perangkat sebelum distribusi produksi.
+
+## v0.6.0 — Scanner absensi QR
+Ketika unit sudah mengaktifkan kebijakan QR, guru/karyawan memindai kode sekolah yang berubah berkala, dengan GPS saat masuk/pulang. Setelah masuk terverifikasi, guru dapat memindai QR siswa pada kelas yang ditugaskan; petugas piket dapat mencatat kedatangan, siap dijemput, dan penjemputan setelah verifikasi manual. Server memvalidasi seluruh transisi, izin/cuti, sekolah, jadwal, dan duplikasi. Tidak ada pelacakan lokasi latar belakang. Kamera dan GPS perlu diuji langsung di HP.

@@ -4,6 +4,7 @@ import 'api.dart';
 import 'notifications.dart';
 import 'leave_requests.dart';
 import 'design.dart';
+import 'qr_attendance.dart';
 
 void main(){WidgetsFlutterBinding.ensureInitialized();runApp(const AmanahSmart());}
 class AmanahSmart extends StatelessWidget {
@@ -119,6 +120,10 @@ class _DashboardState extends State<Dashboard>{
  String get name=>d['member']['name']?.toString()??'Pengguna';
  String get roleName=>role=='parent'?'Wali murid':role=='teacher'?'Guru':'Karyawan';
  bool get parent=>role=='parent';
+ Map<String,dynamic>? get qrAccess=>d['qrAttendance'] is Map?Map<String,dynamic>.from(d['qrAttendance'] as Map):null;
+ bool get qrEnabled=>qrAccess?['qr_enabled']==true;
+ bool get qrUnlocked=>qrAccess?['checked_in']==true&&qrAccess?['on_leave']!=true;
+ Future<void> openQr()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>QrAttendancePage(api:widget.api)));if(mounted)await widget.onRefresh();}
  Map<String,dynamic>? latest(String id)=>events.where((e)=>e['student_id']==id).firstSafe;
  Map<String,dynamic>? get employeeLast=>rows(d['employeeEvents']).firstSafe;
  String get dateName {
@@ -185,7 +190,7 @@ class _DashboardState extends State<Dashboard>{
       final columns=constraints.maxWidth<260 || MediaQuery.textScalerOf(context).scale(12)>15 ? 2 : 4;
       final items=[
         quickAction('Jadwal',Icons.calendar_month_outlined,()=>jump(1),0),
-        quickAction('Perizinan',Icons.assignment_outlined,openLeave,1),
+        if(!parent&&qrEnabled)quickAction('Absensi QR',Icons.qr_code_scanner_rounded,openQr,1) else quickAction('Perizinan',Icons.assignment_outlined,openLeave,1),
         quickAction('Notifikasi',Icons.notifications_outlined,openNotifications,2),
         quickAction('Humas AI',Icons.auto_awesome_outlined,openHumas,3),
       ];
@@ -235,11 +240,11 @@ class _DashboardState extends State<Dashboard>{
    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
      Row(children:[const IconTile(icon:Icons.fingerprint),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        Text(labelStatus(last?['event_type']),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
-       Text(last==null?'Belum ada absensi hari ini':'${wib(last['created_at'])} · ${last['source']=='self_report'?'Laporan mandiri':'Dikonfirmasi admin'}',style:const TextStyle(color:secondaryText,fontSize:12)),
+       Text(last==null?'Belum ada absensi hari ini':'${wib(last['created_at'])} · ${last['source']=='self_report'?'Laporan mandiri':last['source']=='qr'?'QR + GPS':'Dikonfirmasi admin'}',style:const TextStyle(color:secondaryText,fontSize:12)),
      ]))]),
-     if(canRecord)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:()=>confirm(last==null?'Laporkan bahwa Anda telah masuk kerja?':'Laporkan bahwa Anda telah selesai bekerja?',()=>widget.api.employeeEvent(last==null?'check_in':'check_out')),icon:const Icon(Icons.check_circle_outline,size:18),label:Text(last==null?'Catat masuk kerja':'Catat pulang kerja'))],
+     if(qrEnabled)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:openQr,icon:const Icon(Icons.qr_code_scanner_rounded),label:Text(qrUnlocked?'Buka scanner absensi':qrAccess?['last_event']=='check_out'?'Lihat absensi QR':'Absensi QR sekolah'))] else if(canRecord)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:()=>confirm(last==null?'Laporkan bahwa Anda telah masuk kerja?':'Laporkan bahwa Anda telah selesai bekerja?',()=>widget.api.employeeEvent(last==null?'check_in':'check_out')),icon:const Icon(Icons.check_circle_outline,size:18),label:Text(last==null?'Catat masuk kerja':'Catat pulang kerja'))],
      const SizedBox(height:10),
-     const Text('Laporan mandiri · belum diverifikasi melalui QR.',style:TextStyle(color:secondaryText,fontSize:11)),
+     Text(qrEnabled?(qrUnlocked?'Scanner aktif sesuai penugasan.':'Scanner siswa terkunci sampai absensi masuk terverifikasi.'):'Laporan mandiri · QR belum diaktifkan untuk unit ini.',style:const TextStyle(color:secondaryText,fontSize:11)),
    ])));
  }
  Widget scheduleCard(Map<String,dynamic> lesson)=>Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -275,8 +280,8 @@ class _DashboardState extends State<Dashboard>{
      if(e==null||e['event_type']=='arrived')...[
        const SizedBox(height:7),
        Wrap(spacing:8,runSpacing:6,children:[
-         FilledButton(onPressed:widget.busy?null:()=>confirm('Konfirmasi siswa hadir di kelas?',()=>widget.api.studentEvent(s['id'].toString(),'in_class')),child:const Text('Hadir')),
-         if(e==null)OutlinedButton(onPressed:widget.busy?null:()=>confirm('Konfirmasi siswa tidak hadir?',()=>widget.api.studentEvent(s['id'].toString(),'absent')),child:const Text('Tidak hadir')),
+         if(!qrEnabled)FilledButton(onPressed:widget.busy?null:()=>confirm('Konfirmasi siswa hadir di kelas?',()=>widget.api.studentEvent(s['id'].toString(),'in_class')),child:const Text('Hadir')),
+         if(e==null&&(!qrEnabled||qrUnlocked))OutlinedButton(onPressed:widget.busy?null:()=>confirm('Konfirmasi siswa tidak hadir?',()=>widget.api.studentEvent(s['id'].toString(),'absent')),child:const Text('Tidak hadir')),
        ]),
      ],
    ])));

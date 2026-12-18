@@ -13,6 +13,7 @@ export type Env={FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVI
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 import {registerLeaveRequests} from './lib/leaveRequests';
+import {registerQrAttendance} from './lib/qrAttendance';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return defaultSettings;const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return readSettings(rows[0]?.content)}
@@ -172,5 +173,6 @@ app.post('/api/admin/cycles',async c=>{const m=c.get('member'),p=await data(c,z.
 app.post('/api/admin/applications/status',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid(),status:z.enum(['submitted','reviewing','verified','withdrawn'])}));if(!p.success)return error(c,'Status tidak valid.');const d=p.data,sql=db(c.env);const rows=await sql`UPDATE applications a SET status=${d.status} FROM admission_cycles ac WHERE a.cycle_id=ac.id AND a.id=${d.id}::uuid AND (${m.school_id}::text IS NULL OR ac.school_id=${m.school_id}) RETURNING a.id`;if(!rows.length)return error(c,'Pendaftaran tidak ditemukan.',404);await audit(sql,m,'application.status',d.id);return c.json({ok:true})});
 registerSchoolOperations(app,rate);
 registerLeaveRequests(app,rate);
+registerQrAttendance(app,rate);
 app.notFound(c=>error(c,'Endpoint tidak ditemukan.',404));
 export default {fetch:app.fetch,scheduled(_controller:unknown,env:Env,ctx:{waitUntil:(p:Promise<unknown>)=>void}){ctx.waitUntil(sendPendingPush(env))}};

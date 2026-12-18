@@ -1,0 +1,46 @@
+-- Synthetic fixtures on the development branch ONLY. No production student details.
+DO $$
+DECLARE a text:=gen_random_uuid()::text; t text:=gen_random_uuid()::text; gate_user text:=gen_random_uuid()::text; parent_user text:=gen_random_uuid()::text; other_user text:=gen_random_uuid()::text;
+ emp uuid:=gen_random_uuid(); gate uuid:=gen_random_uuid(); other_emp uuid:=gen_random_uuid(); st uuid:=gen_random_uuid(); st_other uuid:=gen_random_uuid(); st_class uuid:=gen_random_uuid(); token uuid:=gen_random_uuid(); token_other uuid:=gen_random_uuid(); token_class uuid:=gen_random_uuid(); d date:=(now() AT TIME ZONE 'Asia/Jakarta')::date; n int;
+BEGIN
+ INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") SELECT x,'QA QR',x||'@example.invalid',false,now(),now() FROM unnest(ARRAY[a,t,gate_user,parent_user,other_user]) x;
+ INSERT INTO memberships(user_id,role,school_id) VALUES(a,'school_admin','ra-1');
+ INSERT INTO employees(id,school_id,name,position) VALUES(emp,'ra-1','QR Guru','Guru'),(gate,'ra-1','QR Piket','Karyawan'),(other_emp,'ra-2','QR Guru Lain','Guru');
+ INSERT INTO students(id,school_id,name,class_name) VALUES(st,'ra-1','QR Siswa','QR-A'),(st_class,'ra-1','QR Siswa Kelas B','QR-B'),(st_other,'ra-2','QR Siswa Lain','QR-A');
+ INSERT INTO mobile_profiles(user_id,role,employee_id) VALUES(t,'teacher',emp),(gate_user,'staff',gate),(parent_user,'parent',NULL),(other_user,'teacher',other_emp);
+ INSERT INTO guardian_students(user_id,student_id,linked_by) VALUES(parent_user,st,a);
+ INSERT INTO teaching_schedule(school_id,employee_id,class_name,subject,weekday,starts_at,ends_at) VALUES('ra-1',emp,'QR-A','QR QA',extract(isodow FROM d)::int,'07:00','08:00');
+ INSERT INTO school_attendance_settings(school_id,enabled,latitude,longitude,radius_m,student_start,staff_start,updated_by) VALUES('ra-1',true,-7,110,150,'07:00','06:45',a) ON CONFLICT(school_id) DO UPDATE SET enabled=true,latitude=-7,longitude=110,radius_m=150;
+ INSERT INTO student_qr_cards(student_id,token,issued_by) VALUES(st,token,a),(st_other,token_other,a),(st_class,token_class,a);
+ INSERT INTO attendance_duties(school_id,employee_id,duty_date,kind,class_name,assigned_by) VALUES('ra-1',gate,d,'gate','',a);
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token,'in_class');IF n<>0 THEN RAISE EXCEPTION 'scanner unlocked before check-in';END IF;
+ SELECT count(*) INTO n FROM record_student_event(st,'in_class',t);IF n<>0 THEN RAISE EXCEPTION 'legacy student bypass';END IF;
+ SELECT count(*) INTO n FROM record_employee_event(emp,'check_in',t,'self_report');IF n<>0 THEN RAISE EXCEPTION 'legacy check-in bypass';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-2','check_in',-7,110,10);IF n<>0 THEN RAISE EXCEPTION 'wrong unit accepted';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-1','check_in',-7.02,110,10);IF n<>0 THEN RAISE EXCEPTION 'outside fence accepted';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-1','check_in',-7,110,101);IF n<>0 THEN RAISE EXCEPTION 'bad accuracy accepted';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-1','check_in',-7,110,10);IF n<>1 THEN RAISE EXCEPTION 'valid check-in failed';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-1','check_in',-7,110,10);IF n<>0 THEN RAISE EXCEPTION 'duplicate check-in';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token_other,'in_class');IF n<>0 THEN RAISE EXCEPTION 'cross-school scan';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token_class,'in_class');IF n<>0 THEN RAISE EXCEPTION 'cross-class scan';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token,'arrived');IF n<>0 THEN RAISE EXCEPTION 'teacher gate scan';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(gate_user,'ra-1','check_in',-7,110,10);IF n<>1 THEN RAISE EXCEPTION 'gate check-in failed';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(gate_user,token,'arrived');IF n<>1 THEN RAISE EXCEPTION 'arrival failed';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(gate_user,token,'in_class');IF n<>0 THEN RAISE EXCEPTION 'staff classroom scan';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token,'in_class');IF n<>1 THEN RAISE EXCEPTION 'class scan failed';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token,'in_class');IF n<>0 THEN RAISE EXCEPTION 'duplicate class scan';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(gate_user,token,'picked_up');IF n<>0 THEN RAISE EXCEPTION 'pickup before ready';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(gate_user,token,'ready');IF n<>1 THEN RAISE EXCEPTION 'ready failed';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(gate_user,token,'picked_up');IF n<>1 THEN RAISE EXCEPTION 'pickup failed';END IF;
+ INSERT INTO attendance_duties(school_id,employee_id,duty_date,kind,class_name,assigned_by) VALUES('ra-1',emp,d,'substitute','QR-B',a);
+ UPDATE student_qr_cards SET enabled=false WHERE student_id=st_class;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token_class,'in_class');IF n<>0 THEN RAISE EXCEPTION 'revoked card accepted';END IF;
+ UPDATE student_qr_cards SET enabled=true,token=gen_random_uuid() WHERE student_id=st_class RETURNING student_qr_cards.token INTO token_class;
+ SELECT count(*) INTO n FROM record_qr_student_event(t,token_class,'in_class');IF n<>1 THEN RAISE EXCEPTION 'substitute class failed';END IF;
+ INSERT INTO leave_requests(requester_id,school_id,employee_id,kind,starts_on,ends_on,status,reviewed_by,reviewed_at) VALUES(t,'ra-1',emp,'cuti',d,d,'approved',a,now());
+ IF NOT (SELECT on_leave FROM qr_attendance_access(t)) THEN RAISE EXCEPTION 'leave ignored';END IF;
+ SELECT count(*) INTO n FROM record_qr_employee_event(t,'ra-1','check_out',-7,110,10);IF n<>1 THEN RAISE EXCEPTION 'checkout failed';END IF;
+ IF (SELECT checked_in FROM qr_attendance_access(t)) THEN RAISE EXCEPTION 'scanner still unlocked';END IF;
+ SELECT count(*) INTO n FROM record_qr_student_event(parent_user,token,'in_class');IF n<>0 THEN RAISE EXCEPTION 'parent write';END IF;
+ RAISE NOTICE 'QR scope, geofence, role, check-in, transition, revoke, substitution, leave and checkout passed';
+END $$;

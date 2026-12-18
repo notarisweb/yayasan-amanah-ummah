@@ -153,11 +153,12 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
     sql`SELECT id,title,summary,category,created_at FROM posts WHERE status='published' AND (school_id IS NULL OR school_id=${m.schoolId}) ORDER BY created_at DESC LIMIT 25`
    ]);
    if(m.role==='teacher'){
-    roster=await sql`SELECT st.id,st.name,st.class_name FROM students st WHERE st.school_id=${m.schoolId} AND st.status='aktif' AND EXISTS(SELECT 1 FROM teaching_schedule t WHERE t.school_id=st.school_id AND t.class_name=st.class_name AND t.employee_id=${m.employeeId}::uuid AND t.active AND t.weekday=${date.weekday}) ORDER BY st.class_name,st.name LIMIT 500`;
+    roster=await sql`SELECT st.id,st.name,st.class_name FROM students st WHERE st.school_id=${m.schoolId} AND st.status='aktif' AND (EXISTS(SELECT 1 FROM teaching_schedule t WHERE t.school_id=st.school_id AND t.class_name=st.class_name AND t.employee_id=${m.employeeId}::uuid AND t.active AND t.weekday=${date.weekday}) OR EXISTS(SELECT 1 FROM attendance_duties a WHERE a.school_id=st.school_id AND a.employee_id=${m.employeeId}::uuid AND a.duty_date=${date.date}::date AND a.kind='substitute' AND a.enabled AND a.class_name=st.class_name)) ORDER BY st.class_name,st.name LIMIT 500`;
     if(roster.length)studentEvents=await sql`SELECT student_id,event_type,created_at,event_date FROM student_events WHERE student_id=ANY(${roster.map(r=>r.id)}::uuid[]) AND event_date=(now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY created_at DESC LIMIT 1000`;
    }
   }
-  return c.json({member:{name:m.name,role:m.role},pushConfigured:pushConfigured(c.env),date:date.date,weekday:date.weekday,children,schedules,studentEvents,employeeEvents,roster,posts,timezone:'Asia/Jakarta',source:safeSource});
+  const qrAttendance=m.role==='parent'?null:(await sql`SELECT * FROM qr_attendance_access(${m.userId})`)[0]||null;
+  return c.json({qrAttendance,member:{name:m.name,role:m.role},pushConfigured:pushConfigured(c.env),date:date.date,weekday:date.weekday,children,schedules,studentEvents,employeeEvents,roster,posts,timezone:'Asia/Jakarta',source:safeSource});
  });
  // Scoped notification center; child names are returned exclusively to their linked guardian.
  app.get('/api/mobile/notifications',async c=>{
