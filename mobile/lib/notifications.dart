@@ -66,8 +66,12 @@ class NoticeService {
   }
   Future<void> _firebase()async{
     if(!remoteBuildConfigured)throw const ApiError('Build ini belum terhubung ke Firebase.',503);
-    if(Firebase.apps.isEmpty){
-      await Firebase.initializeApp(options:const FirebaseOptions(apiKey:_key,appId:_app,messagingSenderId:_sender,projectId:_project));
+    // Android's google-services Gradle plugin generates the default native
+    // Firebase options too, including for cold-start/background messages.
+    final app = Firebase.apps.isEmpty ? await Firebase.initializeApp() : Firebase.app();
+    final options = app.options;
+    if(options.projectId!=_project||options.appId!=_app||options.messagingSenderId!=_sender||options.apiKey!=_key){
+      throw const ApiError('Konfigurasi Firebase tidak cocok dengan aplikasi.',503);
     }
   }
   Future<void> _register(String token)async{
