@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "id": "attendance-evidence-expire-60-days",
+      "enabled": true,
+      "conditions": {"prefix": "attendance-evidence/v1/"},
+      "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 5184000}}
+    }
+  ]
+}

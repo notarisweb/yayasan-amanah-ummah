@@ -1,5 +1,6 @@
 import {Hono} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
+import type {AttendancePhotoBucket} from './lib/attendancePhotos';
 import {neon} from '@neondatabase/serverless';
 import {z} from 'zod';
 import {schools,knowledge,foundation} from './lib/content';
@@ -9,7 +10,7 @@ import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSet
 import {articleDocument,type Article} from './lib/article';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
-export type Env={FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
+export type Env={ATTENDANCE_PHOTOS?:AttendancePhotoBucket;ATTENDANCE_PHOTO_REVIEW_READY?:string;FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 import {registerLeaveRequests} from './lib/leaveRequests';
@@ -27,9 +28,10 @@ async function data<T extends z.ZodType>(c:any,schema:T){const obj=await c.req.j
 async function audit(sql:ReturnType<typeof db>,m:Member,action:string,id:string){await sql`INSERT INTO audit_log(actor,action,target) VALUES(${m.userId},${action},${id})`}
 app.use('/api/*',async(c,next)=>{if(c.req.method!=='GET'&&c.req.method!=='HEAD'){
  const origin=c.req.header('Origin');if(origin&&origin!==new URL(c.req.url).origin)return error(c,'Origin tidak diizinkan',403);
- if(Number(c.req.header('content-length')||0)>30000)return error(c,'Permintaan terlalu besar',413);
+ if(Number(c.req.header('content-length')||0)>requestSize(c.req.path))return error(c,'Permintaan terlalu besar',413);
  }await next();c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
-app.use('/api/*',bodyLimit({maxSize:30000,onError:c=>error(c,'Permintaan terlalu besar',413)}));
+const requestSize=(path:string)=>path==='/api/mobile/qr-attendance/photo'?530000:30000;
+app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
