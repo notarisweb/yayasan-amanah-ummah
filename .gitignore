@@ -9,3 +9,6 @@ dist/
 worker-build/
 
 worker-min/
+# Never commit Firebase server credentials or local config files.
+**/service-account*.json
+**/google-services.json

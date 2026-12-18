@@ -3,7 +3,8 @@ import {neon} from '@neondatabase/serverless';
 import {z} from 'zod';
 import {makeAuth} from './auth';
 import type {Env,Member} from '../worker';
-export type MobileMember={userId:string;name:string;role:'parent'|'teacher'|'staff';employeeId:string|null;schoolId:string|null};
+import {pushConfigured,wakePush} from './notifications';
+export type MobileMember={userId:string;sessionId:string;name:string;role:'parent'|'teacher'|'staff';employeeId:string|null;schoolId:string|null};
 type App=Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>;
 const db=(env:Env)=>neon(env.DATABASE_URL!);
 const err=(c:any,msg:string,status=400)=>c.json({error:msg},status);
@@ -50,6 +51,7 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
   const p=await parse(c,z.object({student_id:z.uuid(),event_type:studentEvent}));if(!p.success)return err(c,'Status siswa tidak valid.');
   const sql=db(c.env),m=c.get('member'),d=p.data;
   const rows=await sql`SELECT * FROM record_student_event(${d.student_id}::uuid,${d.event_type},${m.userId})`;
+  if(rows.length)wakePush(c);
   return rows.length?c.json({event:rows[0]}):err(c,'Status tidak sesuai urutan, sudah tercatat, atau akses ditolak.',409);
  });
  app.post('/api/admin/operations/employee-event',async c=>{
@@ -128,7 +130,7 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
    const session=await auth.api.getSession({headers:new Headers({Authorization:token})});if(!session)return err(c,'Sesi berakhir. Silakan masuk kembali.',401);
    const rows=await db(c.env)`SELECT p.role,p.employee_id,e.school_id FROM mobile_profiles p LEFT JOIN employees e ON e.id=p.employee_id WHERE p.user_id=${session.user.id} AND p.enabled AND (p.role='parent' OR e.status='aktif')`;
    if(!rows.length)return err(c,'Akses aplikasi tidak aktif.',403);
-   c.set('mobile',{userId:session.user.id,name:session.user.name,role:rows[0].role,employeeId:rows[0].employee_id,schoolId:rows[0].school_id} as MobileMember);await next();
+   c.set('mobile',{userId:session.user.id,sessionId:session.session.id,name:session.user.name,role:rows[0].role,employeeId:rows[0].employee_id,schoolId:rows[0].school_id} as MobileMember);await next();
   }finally{await pool.end()}
  });
  app.post('/api/mobile/logout',async c=>{
@@ -155,7 +157,41 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
     if(roster.length)studentEvents=await sql`SELECT student_id,event_type,created_at,event_date FROM student_events WHERE student_id=ANY(${roster.map(r=>r.id)}::uuid[]) AND event_date=(now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY created_at DESC LIMIT 1000`;
    }
   }
-  return c.json({member:{name:m.name,role:m.role},date:date.date,weekday:date.weekday,children,schedules,studentEvents,employeeEvents,roster,posts,timezone:'Asia/Jakarta',source:safeSource});
+  return c.json({member:{name:m.name,role:m.role},pushConfigured:pushConfigured(c.env),date:date.date,weekday:date.weekday,children,schedules,studentEvents,employeeEvents,roster,posts,timezone:'Asia/Jakarta',source:safeSource});
+ });
+ // Scoped notification center; child names are returned exclusively to their linked guardian.
+ app.get('/api/mobile/notifications',async c=>{
+  const m=c.get('mobile'),sql=db(c.env);
+  const rows=await sql`WITH feed AS (
+   SELECT 'student_event'::text AS kind,ev.id,ev.created_at,st.name AS title,ev.event_type AS detail
+   FROM student_events ev JOIN guardian_students g ON g.student_id=ev.student_id AND g.enabled AND g.user_id=${m.userId}
+   JOIN students st ON st.id=g.student_id AND st.status='aktif'
+   WHERE ${m.role}='parent' AND ev.created_at>=now()-interval '30 days' AND mobile_can_receive(${m.userId},'student_event',ev.id)
+   UNION ALL
+   SELECT 'post',po.id,po.updated_at,po.title,po.summary FROM posts po
+   WHERE po.updated_at>=now()-interval '30 days' AND mobile_can_receive(${m.userId},'post',po.id)
+  ) SELECT f.*,f.created_at>COALESCE(p.notifications_seen_at,'-infinity'::timestamptz) AS unread
+  FROM feed f JOIN mobile_profiles p ON p.user_id=${m.userId}
+  ORDER BY f.created_at DESC LIMIT 100`;
+  const [clock]=await sql`SELECT now() AS synced_at`;return c.json({notifications:rows,syncedAt:clock.synced_at,pushConfigured:pushConfigured(c.env)});
+ });
+ app.post('/api/mobile/notifications/read',async c=>{
+  const m=c.get('mobile'),p=await parse(c,z.object({seenThrough:z.iso.datetime({offset:true})}));if(!p.success)return err(c,'Waktu sinkronisasi tidak valid.');
+  await db(c.env)`UPDATE mobile_profiles SET notifications_seen_at=GREATEST(COALESCE(notifications_seen_at,'-infinity'::timestamptz),LEAST(now(),${p.data.seenThrough}::timestamptz)) WHERE user_id=${m.userId}`;
+  return c.json({ok:true});
+ });
+ app.post('/api/mobile/notifications/device',async c=>{
+  const m=c.get('mobile'),p=await parse(c,z.object({token:z.string().min(20).max(2048).regex(/^[A-Za-z0-9_:.~+\/=-]+$/),enabled:z.boolean()}));
+  if(!p.success)return err(c,'Identitas perangkat tidak valid.');
+  const sql=db(c.env);
+  if(!p.data.enabled){
+   await sql`UPDATE mobile_push_devices SET enabled=false WHERE token=${p.data.token} AND user_id=${m.userId} AND session_id=${m.sessionId}`;return c.json({ok:true});
+  }
+  if(!pushConfigured(c.env))return err(c,'Notifikasi jarak jauh belum diaktifkan.',503);
+  if(!await rate(c,'push-device',30,900))return err(c,'Terlalu banyak pembaruan perangkat.',429);
+  await sql`INSERT INTO mobile_push_devices(user_id,session_id,token) VALUES(${m.userId},${m.sessionId},${p.data.token})
+   ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id,session_id=excluded.session_id,enabled=true,updated_at=now()`;
+  return c.json({ok:true});
  });
  app.post('/api/mobile/student-event',async c=>{
   const m=c.get('mobile');if(m.role!=='teacher')return err(c,'Akses guru diperlukan.',403);
@@ -163,6 +199,7 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
   // Teachers confirm classroom attendance; pickup/release is recorded by authorized school administrators.
   if(!['in_class','absent'].includes(p.data.event_type))return err(c,'Status ini dikelola petugas sekolah.',403);
   const rows=await db(c.env)`SELECT * FROM record_student_event(${p.data.student_id}::uuid,${p.data.event_type},${m.userId})`;
+  if(rows.length)wakePush(c);
   return rows.length?c.json({event:rows[0]}):err(c,'Status sudah tercatat, urutan salah, atau akses ditolak.',409);
  });
  app.post('/api/mobile/employee-event',async c=>{
