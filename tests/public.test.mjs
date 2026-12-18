@@ -12,3 +12,5 @@ test('cross-origin mutation denied',async()=>{assert.equal((await req('/api/publ
 test('chat fallback is labeled as non-Gemini',async()=>{const r=await req('/api/public/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',text:'Biaya PPDB?'}]})});assert.equal(r.status,200);assert.match((await r.json()).answer,/Gemini belum aktif/)});
 test('invalid chat rejected',async()=>{assert.equal((await req('/api/public/chat',{method:'POST',body:'{}'})).status,400)});
 test('no fake admission dates or fees in knowledge',()=>{assert.match(knowledge.find(k=>k.title==='PPDB dan biaya').body,/belum dikonfirmasi/)});
+
+test('activation cannot run without database and auth credentials',async()=>{const r=await req('/api/activate-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'a'.repeat(64),password:'example-not-a-real-password'})});assert.equal(r.status,503)});

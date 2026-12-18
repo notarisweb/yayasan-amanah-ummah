@@ -4,6 +4,7 @@ import {neon} from '@neondatabase/serverless';
 import {z} from 'zod';
 import {schools,knowledge,foundation} from './lib/content';
 import {makeAuth} from './lib/auth';
+import {hashPassword} from 'better-auth/crypto';
 type Env={DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 const app=new Hono<{Bindings:Env;Variables:{member:Member}}>();
@@ -41,6 +42,26 @@ async function rate(c:any,scope:string,max:number,seconds:number){
  const rows=await sql`INSERT INTO api_usage(key,count,expires_at) VALUES(${key},1,now()+(${seconds} * interval '1 second')) ON CONFLICT(key) DO UPDATE SET count=api_usage.count+1 RETURNING count`;
  return Number(rows[0].count)<=max;
 }
+// Invitation is provisioned by the operator; no public signup or role assignment.
+app.post('/api/activate-admin',async c=>{
+ if(!authReady(c.env))return error(c,'Aktivasi belum tersedia.',503);
+ const p=await data(c,z.object({token:z.string().regex(/^[a-f0-9]{64}$/),password:z.string().min(12).max(128)}));
+ if(!p.success)return error(c,'Kode aktivasi atau kata sandi tidak valid.');
+ if(!await rate(c,'admin-activation',5,900))return error(c,'Terlalu banyak percobaan. Coba lagi nanti.',429);
+ const digest=bytesToHex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.data.token)));
+ const sql=db(c.env);
+ const pending=await sql`SELECT v.id FROM "verification" v JOIN "account" a ON a.id=v.id JOIN memberships m ON m.user_id=a."userId" WHERE v.identifier='admin-activation:v1' AND v.value=${digest} AND v."expiresAt">now() AND a."providerId"='credential' AND a.password IS NULL AND m.role='foundation_admin'`;
+ if(!pending.length)return error(c,'Tautan aktivasi tidak valid, kedaluwarsa, atau sudah digunakan.',400);
+ const passwordHash=await hashPassword(p.data.password);
+ const rows=await sql`WITH claim AS (
+ UPDATE "verification" SET "expiresAt"=now(),"updatedAt"=now()
+ WHERE id=${pending[0].id} AND identifier='admin-activation:v1' AND value=${digest} AND "expiresAt">now()
+ RETURNING id
+ ) UPDATE "account" a SET password=${passwordHash},"updatedAt"=now()
+ FROM claim WHERE a.id=claim.id AND a.password IS NULL AND a."providerId"='credential' RETURNING a."userId"`;
+ if(!rows.length)return error(c,'Tautan sudah digunakan atau kedaluwarsa.',400);
+ return c.json({ok:true});
+});
 app.post('/api/public/applications',async c=>{
  if(c.env.PPDB_ENABLED!=='true'||!authReady(c.env))return error(c,'Pendaftaran belum dibuka.',403);
  if(!await rate(c,'ppdb',4,3600))return error(c,'Terlalu banyak permintaan. Coba lagi nanti.',429);

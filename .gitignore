@@ -7,3 +7,5 @@ dist/
 !.env.example
 *.log
 worker-build/
+
+worker-min/

@@ -27,7 +27,7 @@ Buat project khusus Yayasan Amanah Ummah (Singapore) terpisah dari project Mersi
 1. Buat `.dev.vars` lokal (diabaikan Git; jangan commit) berdasarkan `.env.example`.
 2. Isi DATABASE_URL, DATABASE_URL_UNPOOLED, BETTER_AUTH_URL (origin tempat portal dijalankan, mis. URL worker), BETTER_AUTH_SECRET (random >=32 karakter), ADMIN_EMAIL dan ADMIN_PASSWORD (>=12 karakter).
 3. Jalankan `npm run bootstrap` satu kali. Untuk admin sekolah, tetapkan ADMIN_SCHOOL_ID ke ID sekolah tertentu sebelum menjalankan bootstrap dengan email yang berbeda. Jangan gunakan ulang akun yayasan.
-4. Hapus ADMIN_PASSWORD dari file setelah bootstrap; simpan di password manager yang dikelola yayasan. Tidak ada password bawaan.
+4. Hapus ADMIN_PASSWORD dari file setelah bootstrap; simpan di password manager yang dikelola yayasan. Tidak ada password bawaan. Untuk deployment yang sudah berjalan, operator juga dapat menyiapkan akun admin tanpa kata sandi dan undangan satu kali dengan hash SHA-256 di tabel verification; kata sandi dibuat sendiri di /activate-admin/. Jangan masukkan tautan undangan, password, atau secret ke GitHub. Tautan undangan hanya boleh diberikan kepada administrator resmi, dan harus memiliki masa berlaku pendek.
 5. Saat produksi gunakan akun database terbatas dan backup; uji hak akses dan isolasi sekolah.
 
 ## Deploy Cloudflare
