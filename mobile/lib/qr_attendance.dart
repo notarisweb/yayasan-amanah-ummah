@@ -26,8 +26,8 @@ class QrAttendancePage extends StatefulWidget {
 }
 class _QrAttendancePageState extends State<QrAttendancePage>{
  Map<String,dynamic>? access;
- String? mode,error,success;
- bool loading=true,busy=false,scanning=false;
+ String? mode,error,success,localPairingCode;
+ bool loading=true,busy=false,scanning=false,localKeyPresent=false;
  Position? position;
  bool get biometricRequired=>access?['biometric_required']==true;
  Map<String,dynamic>? get device=>access?['biometric_device'] is Map?Map<String,dynamic>.from(access!['biometric_device'] as Map):null;
@@ -45,7 +45,15 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
  @override void initState(){super.initState();load();}
  Future<void> load()async{
   if(mounted)setState(()=>loading=true);
-  try{final d=await widget.api.request('/api/mobile/qr-attendance/access');if(!mounted)return;setState((){access=d['access'] is Map?Map<String,dynamic>.from(d['access'] as Map):null;if(!availableQrModes(access).contains(mode))mode=null;});}
+  try{
+   final d=await widget.api.request('/api/mobile/qr-attendance/access');
+   final a=d['access'] is Map?Map<String,dynamic>.from(d['access'] as Map):null;
+   final dev=a?['biometric_device'];
+   var hasKey=false;String? code;
+   if(dev is Map&&dev['id'] is String){try{hasKey=await StaffBiometrics.hasKey(dev['id'] as String);if(hasKey&&dev['status']=='pending')code=await StaffBiometrics.pairingCode(dev['id'] as String);}catch(_){/* unsupported/old platform */}}
+   if(!mounted)return;
+   setState((){access=a;localKeyPresent=hasKey;localPairingCode=code;if(!availableQrModes(access).contains(mode))mode=null;});
+  }
   catch(e){if(mounted)setState((){error=e is ApiError?e.message:'Status absensi belum dapat dimuat.';access=null;});}
   finally{if(mounted)setState(()=>loading=false);}
  }
@@ -113,10 +121,11 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
    if(error!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(children:[const Icon(Icons.error_outline,color:Colors.red),const SizedBox(width:10),Expanded(child:Text(error!,style:const TextStyle(color:dark)))])))],
    if(success!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[const Icon(Icons.check_circle,color:Color(0xff178757),size:32),const SizedBox(width:10),Expanded(child:Text(success!,style:const TextStyle(fontWeight:FontWeight.w700)))])))],
    if(access!=null&&!scanning)Card(child:Padding(padding:const EdgeInsets.all(15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[const Icon(Icons.fingerprint,color:silver,size:25),const SizedBox(width:9),Expanded(child:Text(device?['status']=='active'?'Perangkat terdaftar':device?['status']=='pending'?'Menunggu persetujuan petugas':'Daftarkan biometrik perangkat',style:const TextStyle(fontWeight:FontWeight.w700)))]),
+    Row(children:[const Icon(Icons.fingerprint,color:silver,size:25),const SizedBox(width:9),Expanded(child:Text(device!=null&&!localKeyPresent?'Perangkat terdaftar di HP lain':device?['status']=='active'?'Perangkat terdaftar':device?['status']=='pending'?'Menunggu persetujuan petugas':'Daftarkan biometrik perangkat',style:const TextStyle(fontWeight:FontWeight.w700)))]),
     const SizedBox(height:8),Text(biometricRequired?'Wajah/sidik jari aman di HP wajib untuk absensi kerja.':'Pendaftaran perangkat dapat disiapkan sebelum kebijakan biometrik diaktifkan.'),
-    if(device?['status']=='pending')...[
-     const SizedBox(height:8),const Text('Tunjukkan kode ini langsung kepada petugas:'),SelectableText(device?['pairing_code']?.toString()??'—',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w800,letterSpacing:2)),
+    if(device!=null&&!localKeyPresent)const Text('Kode dan absensi tidak tersedia di HP ini. Gunakan perangkat yang didaftarkan atau minta petugas mencabut perangkat lama.'),
+    if(device?['status']=='pending'&&localKeyPresent)...[
+     const SizedBox(height:8),const Text('Tunjukkan kode ini langsung kepada petugas:'),SelectableText(localPairingCode??'—',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w800,letterSpacing:2)),
     ],
     if(device==null)...[const SizedBox(height:10),FilledButton.icon(onPressed:busy||loading?null:enrollDevice,icon:const Icon(Icons.fingerprint),label:const Text('Daftarkan HP'))],
     const SizedBox(height:6),const Text('Tidak ada foto atau data biometrik yang dikirim ke server.',style:TextStyle(fontSize:12,color:secondaryText)),

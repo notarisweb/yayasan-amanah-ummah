@@ -78,7 +78,7 @@ export function registerQrAttendance(app:App,rate:(c:any,scope:string,max:number
   const m=c.get('mobile');if(m.role==='parent')return err(c,'Akses petugas diperlukan.',403);
   const sql=db(c.env),rows=await sql`SELECT * FROM qr_attendance_access(${m.userId})`;if(!rows.length)return c.json({access:null});
   const [policy]=await sql`SELECT enabled FROM staff_biometric_policy WHERE school_id=${m.schoolId}`;
-  const [device]=await sql`SELECT id,status,CASE WHEN status='pending' THEN pairing_code ELSE NULL END pairing_code FROM staff_biometric_devices WHERE actor=${m.userId} AND employee_id=${m.employeeId}::uuid AND school_id=${m.schoolId} AND status IN ('pending','active')`;
+  const [device]=await sql`SELECT id,status FROM staff_biometric_devices WHERE actor=${m.userId} AND employee_id=${m.employeeId}::uuid AND school_id=${m.schoolId} AND status IN ('pending','active')`;
   return c.json({access:{...rows[0],biometric_required:policy?.enabled===true,biometric_device:device||null}});
  });
  app.post('/api/mobile/qr-attendance/employee',async c=>{

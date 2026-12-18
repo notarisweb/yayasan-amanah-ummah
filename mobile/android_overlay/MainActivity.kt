@@ -18,6 +18,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.MessageDigest
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -149,11 +150,18 @@ class MainActivity : FlutterActivity() {
                 .setSubtitle("Gunakan wajah atau sidik jari yang aman di HP")
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 .setConfirmationRequired(true)
-                .setNegativeButton("Batal",mainExecutor){_,_->cancel.cancel()}
+                .setNegativeButton("Batal",mainExecutor){_,_->
+                    if(biometricBusy){
+                        biometricBusy=false;biometricCancel=null
+                        if(generated)try{keyStore().deleteEntry(alias)}catch(_:Exception){}
+                        result.error("BIOMETRIC_CANCEL","Verifikasi dibatalkan.",null)
+                    }
+                    cancel.cancel()
+                }
                 .build()
             prompt.authenticate(BiometricPrompt.CryptoObject(sig),cancel,mainExecutor,object:BiometricPrompt.AuthenticationCallback(){
                 override fun onAuthenticationSucceeded(auth:BiometricPrompt.AuthenticationResult) {
-                    if(!biometricBusy)return
+                    if(!biometricBusy||biometricCancel!==cancel)return
                     try {
                         val authorized=auth.cryptoObject?.signature ?: throw IllegalStateException("No authorized key")
                         authorized.update(message.toByteArray(Charsets.UTF_8))
@@ -165,7 +173,7 @@ class MainActivity : FlutterActivity() {
                     finally{biometricBusy=false;biometricCancel=null}
                 }
                 override fun onAuthenticationError(errorCode:Int,errString:CharSequence) {
-                    if(!biometricBusy)return
+                    if(!biometricBusy||biometricCancel!==cancel)return
                     if(generated)try{keyStore().deleteEntry(alias)}catch(_:Exception){}
                     biometricBusy=false;biometricCancel=null
                     result.error("BIOMETRIC_CANCEL","Verifikasi dibatalkan atau gagal. Ulangi atau hubungi petugas.",null)
@@ -186,6 +194,14 @@ class MainActivity : FlutterActivity() {
             when(call.method) {
                 "available" -> result.success(canUseStrongBiometric())
                 "hasKey" -> try { val id=call.argument<String>("id") ?: "";result.success(biometricId.matches(id)&&keyStore().containsAlias(keyAlias(id))) } catch(_:Exception){result.success(false)}
+                "pairingCode" -> try {
+                    val id=call.argument<String>("id") ?: ""
+                    if(!biometricId.matches(id))result.success(null)
+                    else {
+                        val key=keyStore().getCertificate(keyAlias(id))?.publicKey?.encoded
+                        result.success(key?.let{MessageDigest.getInstance("SHA-256").digest(it).take(6).joinToString(""){b->"%02X".format(b.toInt() and 255)}})
+                    }
+                } catch(_:Exception){result.success(null)}
                 "enroll","sign" -> signBiometric(call.argument<String>("id") ?: "",call.argument<String>("message") ?: "",call.method=="enroll",result)
                 else -> result.notImplemented()
             }

@@ -6,6 +6,7 @@ import 'api.dart';
 class StaffBiometrics {
  static const _channel=MethodChannel('amanah.smart/biometric');
  static Future<bool> available() async => await _channel.invokeMethod<bool>('available')??false;
+ static Future<String?> pairingCode(String id) async => _channel.invokeMethod<String>('pairingCode',{'id':id});
  static Future<bool> hasKey(String id) async => await _channel.invokeMethod<bool>('hasKey',{'id':id})??false;
  static Future<Map<String,dynamic>> _proof(String method,String id,String message) async {
   try{
