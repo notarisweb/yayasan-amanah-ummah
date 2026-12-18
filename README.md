@@ -75,3 +75,10 @@ push delivery still starts when an authorized notification-producing event
 is written; the cron is a retry mechanism. Empty outboxes do not request a
 Google OAuth token. A cron interval can delay retries and should be reviewed
 against real school hours and free-plan compute usage before production rollout.
+
+### Perizinan online (Android 0.4.0)
+- Wali murid mengajukan izin/sakit untuk anak yang masih terhubung dan aktif; guru/karyawan mengajukan izin, sakit atau cuti untuk diri sendiri.
+- Pilih rentang tanggal mulai hari ini (maks. 90 hari ke depan), rentang maksimal 31 hari kalender, dan catatan singkat opsional, tanpa rincian medis.
+- Admin yayasan/sekolah meninjau dari menu Perizinan Online, menurut unit. Penolakan wajib mencantumkan catatan. Keputusan final dicatat pada audit log; permohonan yang masih menunggu atau disetujui tidak boleh bertumpang tindih.
+- Status terlihat setelah memuat ulang riwayat di aplikasi. Tahap ini tidak mengirim push baru untuk izin, tidak otomatis menandai absensi, dan tidak menangani saldo cuti.
+- Terapkan `db/005_leave_requests.sql` sebelum deployment (uji `db/test_leave_requests.sql` hanya di branch pengembangan), lalu build APK preview. Modul tidak dibuka ke publik atau Gemini.

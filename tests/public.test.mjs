@@ -53,3 +53,19 @@ test('invalid FCM credentials never call Google',async()=>{
  const {verifyPushProvider}=await import('../src/lib/notifications.ts');
  assert.deepEqual(await verifyPushProvider({DATABASE_URL:'unused',FCM_PROJECT_ID:'expected',FCM_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'other'})},async()=>{throw new Error('Unexpected network request')}),{configured:true,verified:false,reason:'oauth_or_credentials_failed'});
 });
+
+test('Leave routes require authenticated membership or mobile profile',async()=>{
+ for(const path of ['/api/mobile/leave-requests','/api/admin/leave-requests?school_id=ra-1'])assert.equal((await req(path)).status,503);
+ for(const path of ['/api/mobile/leave-requests','/api/admin/leave-requests/review'])assert.equal((await req(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
+});
+test('Leave request schemas reject invalid dates, injected actor fields and empty rejection notes',async()=>{
+ const {leaveCreate,leaveReview}=await import('../src/lib/leaveRequests.ts');
+ const good={student_id:null,kind:'cuti',starts_on:'2026-12-20',ends_on:'2026-12-21',note:'Contoh'};
+ assert.equal(leaveCreate.safeParse(good).success,true);
+ assert.equal(leaveCreate.safeParse({...good,ends_on:'2026-12-19'}).success,false);
+ assert.equal(leaveCreate.safeParse({...good,starts_on:'2026-02-30'}).success,false);
+ assert.equal(leaveCreate.safeParse({...good,requester_id:'other'}).success,false);
+ const review={id:'00000000-0000-4000-8000-000000000001',status:'rejected',note:' '};
+ assert.equal(leaveReview.safeParse(review).success,false);
+ assert.equal(leaveReview.safeParse({...review,note:'Contoh alasan'}).success,true);
+});
