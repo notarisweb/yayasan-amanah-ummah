@@ -1,0 +1,47 @@
+# Yayasan Amanah Ummah Surakarta — portal terintegrasi
+Versi awal (MVP) oleh Mersi Digital. **Astro static + React + Hono Cloudflare Worker + Neon PostgreSQL + Better Auth (self-managed) + Gemini REST API**. Tidak menggunakan Next.js/OpenNext atau server Node yang harus terus hidup.
+
+## Modul
+- Website publik responsif dengan profil, 4 pilar program, daftar 13 unit dari situs resmi, kontak, berita, dan tautan donasi resmi.
+- Portal administrator: ringkasan, kelola sekolah, editor teks 3 bagian beranda, publikasi berita dan draf, pencatatan awal siswa/karyawan, gelombang dan status administratif PPDB, serta knowledge base publik dengan persetujuan.
+- PPDB awal dengan formulir minimal, persetujuan wali, referensi unik, pembatasan permintaan dan verifikasi status administratif. **Default nonaktif** sampai format, kebijakan privasi, jadwal, dan operasional disetujui yayasan.
+- Chat publik: data sekolah, konten terbit, knowledge base yang disetujui, serta informasi gelombang publik dibaca dari database. Gemini opsional melalui REST API, tidak diberikan koneksi database ataupun tabel privat. Fallback informasi dasar diberi label jelas.
+- Dua scope akses: admin yayasan dan admin sekolah. Sesi Better Auth; signup publik dimatikan. Login admin perlu dibuat oleh operator resmi.
+
+## Data dan lisensi
+Data awal diparafrasekan dari https://yayasanamanahummah.id/ beserta profil, program, pendidikan, menu unit dan artikel. RA 4–8 belum memiliki lokasi terverifikasi. Tidak ada tebakan biaya, jadwal, kuota, angka siswa, atau tenaga kerja. Gambar dokumentasi ditautkan ke situs resmi, bukan disalin; konfirmasi izin penggunaan dan siapkan media lokal sebelum produksi. Monogram AU sementara bukan logo resmi. Website lama tidak diubah.
+
+## Instalasi lokal
+Node 24 dianjurkan; gunakan versi terkunci di package-lock.
+```sh
+npm ci
+npm run check
+npm test
+npm run build
+npm run preview
+```
+Preview Worker mencakup HTML statis dan endpoint Hono. Tanpa rahasia, halaman publik dan fallback FAQ dapat digunakan, PPDB dan admin terkunci. Astro dev hanya menjalankan frontend; gunakan Wrangler preview untuk API.
+
+## Database Neon
+Buat project khusus Yayasan Amanah Ummah (Singapore) terpisah dari project Mersi Digital. Jalankan migrasi `db/001_initial.sql` dan seed via bootstrap pada project baru. Untuk database yang sudah berisi data, uji pada branch pengembangan dan gunakan backup terlebih dahulu. Runtime menggunakan pooled URL; migrasi memakai direct URL.
+1. Buat `.dev.vars` lokal (diabaikan Git; jangan commit) berdasarkan `.env.example`.
+2. Isi DATABASE_URL, DATABASE_URL_UNPOOLED, BETTER_AUTH_URL (origin tempat portal dijalankan, mis. URL worker), BETTER_AUTH_SECRET (random >=32 karakter), ADMIN_EMAIL dan ADMIN_PASSWORD (>=12 karakter).
+3. Jalankan `npm run bootstrap` satu kali. Untuk admin sekolah, tetapkan ADMIN_SCHOOL_ID ke ID sekolah tertentu sebelum menjalankan bootstrap dengan email yang berbeda. Jangan gunakan ulang akun yayasan.
+4. Hapus ADMIN_PASSWORD dari file setelah bootstrap; simpan di password manager yang dikelola yayasan. Tidak ada password bawaan.
+5. Saat produksi gunakan akun database terbatas dan backup; uji hak akses dan isolasi sekolah.
+
+## Deploy Cloudflare
+Repo GitHub: notarisweb/yayasan-amanah-ummah. Pilih Workers & Pages → Create → Import Git repository → repo ini. Build command: `npm ci && npm run build`. Deploy command: `npx wrangler deploy`. `wrangler.jsonc` mengatur aset statis Astro sekaligus routing `/api/*` ke Worker. Nama Worker baru `amanah-ummah-preview` agar tidak merombak domain lama.
+Sebagai secret di Worker (bukan GitHub/vars publik), masukkan DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, GEMINI_API_KEY. BETTER_AUTH_URL adalah origin aktual Worker, bukan domain lama jika hanya preview.
+Pilih GEMINI_MODEL yang tersedia di Google AI Studio dan sesuaikan `wrangler.jsonc`. API key disimpan di Cloudflare secrets. Uji chat dan cek kebijakan pemrosesan data Google; jangan gunakan data pribadi.
+Jangan ubah PPDB_ENABLED menjadi true sebelum yayasan mengesahkan formulir, pemberitahuan privasi, verifikasi, perlindungan anak, rate limit/Turnstile, penyimpanan, retensi, dan operasi pendaftaran.
+Jangan hubungkan domain produksi hingga staging lulus acceptance test.
+
+## Catatan implementasi
+- Autentikasi adalah Better Auth self-managed di database project, bukan Neon Managed Auth. Tidak mengubah neon_auth project lama.
+- CMS saat ini editor berbasis teks untuk 3 bagian beranda, berita/draf & daftar sekolah, belum page builder WordPress, media library R2, upload dokumen, editing seluruh layout homepage, atau workflows approval lengkap.
+- Sistem informasi awal berupa daftar/tambah siswa dan karyawan; belum payroll, absensi, keuangan, impor data, ekspor laporan, audit UI, MFA, reset password/email, manajemen pengguna visual atau CRUD lengkap.
+- Knowledge base memasukkan hingga 100 entri publik dan DB publik dengan batas panjang; belum vector search/embedding, PDF ingestion, riwayat chat, streaming, atau evaluasi terstruktur. Gemini dapat keliru; hubungkan humas manusia.
+- Belum ada gateway pembayaran, keputusan otomatis kelulusan, pengumuman pribadi, atau upload berkas anak. Pendaftaran dibuat sebagai pengajuan awal, bukan penerimaan.
+- Role scope divalidasi di API, namun belum ada RLS defense-in-depth. Sebelum memasukkan data nyata, lakukan uji penetrasi, peninjauan akses, audit, kebijakan privasi, backup, retensi data, rate limit, dan uji end-to-end nyata.
+- Default API membatasi ukuran permintaan; database rate limiting hanya setelah konfigurasi. Perlu lapisan Cloudflare Turnstile serta batas trafik/budget yang nyata sebelum PPDB atau AI dibuka publik.
