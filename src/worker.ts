@@ -14,6 +14,7 @@ export type Member={role:'foundation_admin'|'school_admin';school_id:string|null
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 import {registerLeaveRequests} from './lib/leaveRequests';
 import {registerQrAttendance} from './lib/qrAttendance';
+import {registerStaffBiometrics} from './lib/staffBiometrics';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return defaultSettings;const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return readSettings(rows[0]?.content)}
@@ -174,5 +175,6 @@ app.post('/api/admin/applications/status',async c=>{const m=c.get('member'),p=aw
 registerSchoolOperations(app,rate);
 registerLeaveRequests(app,rate);
 registerQrAttendance(app,rate);
+registerStaffBiometrics(app,rate);
 app.notFound(c=>error(c,'Endpoint tidak ditemukan.',404));
 export default {fetch:app.fetch,scheduled(_controller:unknown,env:Env,ctx:{waitUntil:(p:Promise<unknown>)=>void}){ctx.waitUntil(sendPendingPush(env))}};

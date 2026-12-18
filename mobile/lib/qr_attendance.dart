@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'api.dart';
 import 'design.dart';
+import 'staff_biometrics.dart';
 
 const qrModes={'arrived':'Tiba di sekolah','in_class':'Hadir di kelas','ready':'Siap dijemput','picked_up':'Sudah dijemput','check_in':'Masuk kerja','check_out':'Pulang kerja'};
 List<String> availableQrModes(Map<String,dynamic>? access){
@@ -28,6 +29,17 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
  String? mode,error,success;
  bool loading=true,busy=false,scanning=false;
  Position? position;
+ bool get biometricRequired=>access?['biometric_required']==true;
+ Map<String,dynamic>? get device=>access?['biometric_device'] is Map?Map<String,dynamic>.from(access!['biometric_device'] as Map):null;
+ Future<void> enrollDevice()async{
+  if(busy||loading)return;
+  final agreed=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Daftarkan perangkat pribadi'),content:const Text('Gunakan HP pribadi dan lakukan pendaftaran di hadapan petugas. Wajah atau sidik jari diverifikasi oleh Android, bukan diunggah ke yayasan. Jangan daftarkan biometrik orang lain ke HP ini. Jika biometrik berubah atau HP diganti, minta admin mencabut perangkat lama.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Daftarkan'))]));
+  if(agreed!=true||!mounted)return;
+  setState((){busy=true;error=null;success=null;});
+  try{await StaffBiometrics.enroll(widget.api);if(!mounted)return;setState(()=>success='Pendaftaran dikirim. Tunjukkan kode pasangan kepada petugas.');await load();}
+  catch(e){if(mounted)setState(()=>error=e is ApiError?e.message:'Pendaftaran tidak berhasil. Periksa dukungan biometrik HP.');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
  DateTime? locatedAt;
  bool get employee=>mode=='check_in'||mode=='check_out';
  @override void initState(){super.initState();load();}
@@ -51,6 +63,11 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
   if(busy||loading)return;
   setState((){mode=selected;error=null;success=null;scanning=false;busy=true;});
   try{
+   if(employee&&biometricRequired){
+    if(device?['status']!='active')throw const ApiError('Daftarkan perangkat dan tunggu verifikasi petugas dahulu.',409);
+    if(!await StaffBiometrics.hasKey(device!['id'] as String))throw const ApiError('HP ini bukan perangkat yang terdaftar. Hubungi petugas.',409);
+    if(!await StaffBiometrics.available())throw const ApiError('Biometrik kuat tidak tersedia. Aktifkan biometrik HP atau hubungi petugas.',409);
+   }
    if(employee)await locate();
    if(mounted)setState(()=>scanning=true);
   }catch(e){if(mounted)setState(()=>error=e is ApiError?e.message:'GPS belum tersedia. Periksa pengaturan lokasi.');}
@@ -67,7 +84,8 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
    Map<String,dynamic> r;
    if(isEmployee){
     final p=position!=null&&locatedAt!=null&&DateTime.now().difference(locatedAt!)<const Duration(seconds:15)?position!:await locate();
-    r=await widget.api.request('/api/mobile/qr-attendance/employee',body:{'qr':value,'event_type':selected,'latitude':p.latitude,'longitude':p.longitude,'accuracy':p.accuracy,'mocked':p.isMocked});
+    final scan=<String,dynamic>{'qr':value,'event_type':selected,'latitude':p.latitude,'longitude':p.longitude,'accuracy':p.accuracy,'mocked':p.isMocked};
+    r=biometricRequired?await StaffBiometrics.attendance(widget.api,scan):await widget.api.request('/api/mobile/qr-attendance/employee',body:scan);
    }else{
     // A card identifies the pupil, never the authorized person collecting them.
     if(selected=='picked_up'){
@@ -94,10 +112,19 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
    if(loading||busy)const LinearProgressIndicator(),
    if(error!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(children:[const Icon(Icons.error_outline,color:Colors.red),const SizedBox(width:10),Expanded(child:Text(error!,style:const TextStyle(color:dark)))])))],
    if(success!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[const Icon(Icons.check_circle,color:Color(0xff178757),size:32),const SizedBox(width:10),Expanded(child:Text(success!,style:const TextStyle(fontWeight:FontWeight.w700)))])))],
+   if(access!=null&&!scanning)Card(child:Padding(padding:const EdgeInsets.all(15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Row(children:[const Icon(Icons.fingerprint,color:silver,size:25),const SizedBox(width:9),Expanded(child:Text(device?['status']=='active'?'Perangkat terdaftar':device?['status']=='pending'?'Menunggu persetujuan petugas':'Daftarkan biometrik perangkat',style:const TextStyle(fontWeight:FontWeight.w700)))]),
+    const SizedBox(height:8),Text(biometricRequired?'Wajah/sidik jari aman di HP wajib untuk absensi kerja.':'Pendaftaran perangkat dapat disiapkan sebelum kebijakan biometrik diaktifkan.'),
+    if(device?['status']=='pending')...[
+     const SizedBox(height:8),const Text('Tunjukkan kode ini langsung kepada petugas:'),SelectableText(device?['pairing_code']?.toString()??'—',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w800,letterSpacing:2)),
+    ],
+    if(device==null)...[const SizedBox(height:10),FilledButton.icon(onPressed:busy||loading?null:enrollDevice,icon:const Icon(Icons.fingerprint),label:const Text('Daftarkan HP'))],
+    const SizedBox(height:6),const Text('Tidak ada foto atau data biometrik yang dikirim ke server.',style:TextStyle(fontSize:12,color:secondaryText)),
+   ]))),
    if(!loading&&modes.isEmpty&&!scanning)EmptyState(text:access?['qr_enabled']!=true?'Absensi QR belum diaktifkan oleh administrator sekolah.':blocked?'Tidak ada mode absensi yang tersedia selama izin/cuti.':'Tidak ada mode yang tersedia. Hubungi petugas sekolah bila perlu.'),
    if(modes.isNotEmpty&&!scanning)...[
     const SectionHeading(title:'Pilih mode pemindaian',subtitle:'Hanya mode yang diizinkan oleh server ditampilkan.'),
-    for(final m in modes)Card(child:ListTile(leading:IconTile(icon:m=='check_in'||m=='check_out'?Icons.fingerprint:Icons.qr_code_scanner),title:Text(qrModes[m]!,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:Text(m=='check_in'||m=='check_out'?'QR sekolah + GPS':m=='in_class'?'Kelas yang ditugaskan':'Kartu siswa · petugas piket'),trailing:const Icon(Icons.chevron_right),onTap:busy||loading?null:()=>begin(m))),
+    for(final m in modes)Card(child:ListTile(leading:IconTile(icon:m=='check_in'||m=='check_out'?Icons.fingerprint:Icons.qr_code_scanner),title:Text(qrModes[m]!,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:Text(m=='check_in'||m=='check_out'?(biometricRequired?'QR + GPS + biometrik perangkat':'QR sekolah + GPS'):m=='in_class'?'Kelas yang ditugaskan':'Kartu siswa · petugas piket'),trailing:const Icon(Icons.chevron_right),onTap:busy||loading?null:()=>begin(m))),
    ],
    if(scanning)...[
     SectionHeading(title:qrModes[mode]??'Pindai QR',subtitle:employee?'Arahkan kamera ke QR dinamis di sekolah.':'Arahkan kamera ke QR pada kartu siswa.'),

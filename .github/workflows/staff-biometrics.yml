@@ -1,0 +1,42 @@
+name: Validate staff biometrics
+on:
+  pull_request:
+    branches: [main]
+    paths: ['src/**','db/**','tests/**','mobile/**','.github/workflows/staff-biometrics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa-only
+          POSTGRES_DB: attendance_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: qa
+      PGPASSWORD: qa-only
+      PGDATABASE: attendance_qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check && npm test && npm run build
+      - name: Exercise additive schema and synthetic SQL tests
+        run: |
+          for f in db/00[1-7]_*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
+          psql -v ON_ERROR_STOP=1 -f db/test_staff_biometrics.sql
