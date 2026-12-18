@@ -9,11 +9,13 @@ import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSet
 import {articleDocument,type Article} from './lib/article';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
-export type Env={FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
+import {registerMediaStorage,mediaReferenceAllowed,type MediaBucket} from './lib/mediaStorage';
+export type Env={MEDIA_PUBLIC?:MediaBucket;MEDIA_PRIVATE?:MediaBucket;FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 import {registerLeaveRequests} from './lib/leaveRequests';
 import {registerQrAttendance} from './lib/qrAttendance';
+import {registerStaffBiometrics} from './lib/staffBiometrics';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return defaultSettings;const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return readSettings(rows[0]?.content)}
@@ -27,11 +29,12 @@ async function data<T extends z.ZodType>(c:any,schema:T){const obj=await c.req.j
 async function audit(sql:ReturnType<typeof db>,m:Member,action:string,id:string){await sql`INSERT INTO audit_log(actor,action,target) VALUES(${m.userId},${action},${id})`}
 app.use('/api/*',async(c,next)=>{if(c.req.method!=='GET'&&c.req.method!=='HEAD'){
  const origin=c.req.header('Origin');if(origin&&origin!==new URL(c.req.url).origin)return error(c,'Origin tidak diizinkan',403);
- if(Number(c.req.header('content-length')||0)>30000)return error(c,'Permintaan terlalu besar',413);
- }await next();c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
-app.use('/api/*',bodyLimit({maxSize:30000,onError:c=>error(c,'Permintaan terlalu besar',413)}));
+ if(Number(c.req.header('content-length')||0)>requestSize(c.req.path))return error(c,'Permintaan terlalu besar',413);
+ }await next();if(!c.res.headers.has('Cache-Control'))c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
+const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:30000;
+app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
-app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env)}));
+app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
 app.get('/api/public/settings',async c=>c.json({settings:await getSettings(c.env)}));
@@ -146,8 +149,8 @@ app.get('/api/admin/dashboard',async c=>{
  const sql=db(c.env),m=c.get('member'),id=m.school_id;
  const [units,staff,students,posts,kb,cycles,applications,pages,settings]=await Promise.all([
  sql`SELECT * FROM schools WHERE (${id}::text IS NULL OR id=${id}) ORDER BY name`,
- sql`SELECT * FROM employees WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY created_at DESC LIMIT 200`,
- sql`SELECT * FROM students WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY created_at DESC LIMIT 200`,
+ sql`SELECT e.*,(SELECT a.id FROM media_assets a WHERE a.target_id=e.id AND a.school_id=e.school_id AND a.purpose='employee_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM employees e WHERE (${id}::text IS NULL OR e.school_id=${id}) ORDER BY e.created_at DESC LIMIT 200`,
+ sql`SELECT s.*,(SELECT a.id FROM media_assets a WHERE a.target_id=s.id AND a.school_id=s.school_id AND a.purpose='student_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM students s WHERE (${id}::text IS NULL OR s.school_id=${id}) ORDER BY s.created_at DESC LIMIT 200`,
  sql`SELECT * FROM posts WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY updated_at DESC LIMIT 100`,
  sql`SELECT * FROM knowledge WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY updated_at DESC LIMIT 100`,
  sql`SELECT * FROM admission_cycles WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY opens_on DESC LIMIT 100`,
@@ -164,8 +167,9 @@ app.post('/api/admin/people/:kind',async c=>{const m=c.get('member'),kind=c.req.
  else if(kind==='students')await sql`INSERT INTO students(id,school_id,name,class_name,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;else return error(c,'Tipe tidak valid.',404);
  await audit(sql,m,kind+'.create',id);return c.json({ok:true},201)});
 app.post('/api/admin/pages',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,z.object({slug:z.enum(['home-hero','home-profile','home-cta']),title:limit(120),body:limit(1000),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Data halaman tidak valid.');const d=p.data,sql=db(c.env);await sql`INSERT INTO pages(slug,title,body,status) VALUES(${d.slug},${d.title},${d.body},${d.status}) ON CONFLICT(slug) DO UPDATE SET title=excluded.title,body=excluded.body,status=excluded.status,updated_at=now()`;await audit(sql,m,'page.save',d.slug);return c.json({ok:true})});
-app.post('/api/admin/settings',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,settingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');const sql=db(c.env);await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${JSON.stringify(p.data)}::jsonb) ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=now()`;await audit(sql,m,'settings.save','foundation');return c.json({ok:true})});
+app.post('/api/admin/settings',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,settingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');if(!await mediaReferenceAllowed(c.env,p.data.logo_url,'brand',null)||!await mediaReferenceAllowed(c.env,p.data.hero_image_url,'brand',null))return error(c,'Media logo/beranda tidak valid.',403);const sql=db(c.env);await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${JSON.stringify(p.data)}::jsonb) ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=now()`;await audit(sql,m,'settings.save','foundation');return c.json({ok:true})});
 app.post('/api/admin/posts',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),category:limit(60),summary:limit(400),body:limit(12000),image_url:postImageSchema,image_alt:z.string().trim().max(220).optional(),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Konten tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM posts WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
+ if(!await mediaReferenceAllowed(c.env,d.image_url,'news',d.school_id))return error(c,'Media berita bukan untuk unit ini.',403);
  await sql`INSERT INTO posts(id,school_id,title,category,summary,body,image_url,image_alt,status) VALUES(${id},${d.school_id},${d.title},${d.category},${d.summary},${d.body},${d.image_url||null},${d.image_alt||null},${d.status}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,summary=excluded.summary,body=excluded.body,image_url=excluded.image_url,image_alt=excluded.image_alt,status=excluded.status,updated_at=now()`;await audit(sql,m,'post.save',id);if(d.status==='published')wakePush(c);return c.json({ok:true})});
 app.post('/api/admin/knowledge',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),body:limit(6000),source:url,published:z.boolean()}));if(!p.success)return error(c,'Pengetahuan tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM knowledge WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
  await sql`INSERT INTO knowledge(id,school_id,title,body,source,published) VALUES(${id},${d.school_id},${d.title},${d.body},${d.source||null},${d.published}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,source=excluded.source,published=excluded.published,updated_at=now()`;await audit(sql,m,'knowledge.save',id);return c.json({ok:true})});
@@ -174,5 +178,7 @@ app.post('/api/admin/applications/status',async c=>{const m=c.get('member'),p=aw
 registerSchoolOperations(app,rate);
 registerLeaveRequests(app,rate);
 registerQrAttendance(app,rate);
+registerStaffBiometrics(app,rate);
+registerMediaStorage(app,rate);
 app.notFound(c=>error(c,'Endpoint tidak ditemukan.',404));
 export default {fetch:app.fetch,scheduled(_controller:unknown,env:Env,ctx:{waitUntil:(p:Promise<unknown>)=>void}){ctx.waitUntil(sendPendingPush(env))}};
