@@ -2,7 +2,8 @@ import {z} from 'zod';
 import {foundation,news} from './content';
 const publicHttps=z.string().trim().max(1000).refine(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}},'Gunakan URL HTTPS yang valid.');
 const whatsappUrl=z.string().trim().regex(/^https:\/\/wa\.me\/[1-9][0-9]{7,14}$/);
-const imageUrl=z.union([z.literal(''),publicHttps]);
+const internalImage=z.string().regex(/^\/api\/public\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const imageUrl=z.union([z.literal(''),publicHttps,internalImage]);
 export const settingsSchema=z.object({
  brand_name:z.string().trim().min(2).max(40),
  full_name:z.string().trim().min(2).max(120),
@@ -15,7 +16,7 @@ export const settingsSchema=z.object({
  humas_whatsapp:whatsappUrl.default('https://wa.me/6285700700135'),
  donate:publicHttps,
  logo_url:imageUrl,
- hero_image_url:publicHttps,
+ hero_image_url:z.union([publicHttps,internalImage]),
  hero_image_alt:z.string().trim().min(2).max(220),
  hero_caption_label:z.string().trim().max(80),
  hero_caption:z.string().trim().max(140),

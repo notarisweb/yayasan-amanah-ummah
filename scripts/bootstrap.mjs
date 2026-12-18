@@ -16,6 +16,7 @@ try{
  await pool.query(await readFile(new URL('../db/005_leave_requests.sql',import.meta.url),'utf8'));
  await pool.query(await readFile(new URL('../db/006_qr_attendance.sql',import.meta.url),'utf8'));
  await pool.query(await readFile(new URL('../db/007_staff_biometrics.sql',import.meta.url),'utf8'));
+ await pool.query(await readFile(new URL('../db/008_media_storage.sql',import.meta.url),'utf8'));
  await pool.query("INSERT INTO site_settings(id,content) VALUES('foundation',$1::jsonb) ON CONFLICT(id) DO NOTHING",[JSON.stringify(defaultSettings)]);
  for(const s of schools) await pool.query('INSERT INTO schools(id,name,level,location,website,phone,description) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING',[s.id,s.name,s.level,s.location,s.website,s.phone||null,s.description||'']);
  for(const k of knowledge)await pool.query('INSERT INTO knowledge(title,body,source,published) SELECT $1,$2,$3,true WHERE NOT EXISTS (SELECT 1 FROM knowledge WHERE title=$1 AND school_id IS NULL)',[k.title,k.body,k.source]);
