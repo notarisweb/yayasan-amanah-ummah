@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 const ink = Color(0xff352443);
 const accent = Color(0xff7756a8);
-const silver = Color(0xffd2c4ee);
+const silver = Color(0xffd2d2da);
 const paper = Color(0xfff1f2f5);
 const dark = Color(0xff1d1b24);
 const secondaryText = Color(0xff65636f);

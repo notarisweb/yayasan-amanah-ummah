@@ -71,7 +71,7 @@ class _LoginPageState extends State<LoginPage>{
              const SizedBox(height:12),
              const Text('Portal pendidikan untuk guru, karyawan, dan wali murid.',style:TextStyle(color:Color(0xffe4e0ea),fontSize:14,height:1.45)),
              const SizedBox(height:18),
-             const Row(children:[Icon(Icons.lock_outline,color:silver,size:17),SizedBox(width:8),Text('Akses dengan akun resmi',style:TextStyle(color:silver,fontSize:12,fontWeight:FontWeight.w700))]),
+             const Row(children:[Icon(Icons.lock_outline,color:silver,size:17),SizedBox(width:8),Expanded(child:Text('Akses dengan akun resmi',style:TextStyle(color:silver,fontSize:12,fontWeight:FontWeight.w700)))]),
            ])),
          ),
          const SizedBox(height:20),
