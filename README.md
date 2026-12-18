@@ -45,3 +45,6 @@ Jangan hubungkan domain produksi hingga staging lulus acceptance test.
 - Belum ada gateway pembayaran, keputusan otomatis kelulusan, pengumuman pribadi, atau upload berkas anak. Pendaftaran dibuat sebagai pengajuan awal, bukan penerimaan.
 - Role scope divalidasi di API, namun belum ada RLS defense-in-depth. Sebelum memasukkan data nyata, lakukan uji penetrasi, peninjauan akses, audit, kebijakan privasi, backup, retensi data, rate limit, dan uji end-to-end nyata.
 - Default API membatasi ukuran permintaan; database rate limiting hanya setelah konfigurasi. Perlu lapisan Cloudflare Turnstile serta batas trafik/budget yang nyata sebelum PPDB atau AI dibuka publik.
+
+### CI/CD terisolasi
+Repository menyediakan GitHub Actions untuk pemeriksaan tipe, tes, build dan deploy otomatis dari branch main. Untuk mengaktifkan deploy, buat **Account API token Cloudflare** berperan Workers Editor dengan scope Specified Workers hanya `amanah-ummah-preview`. Simpan ke GitHub repository Settings → Secrets and variables → Actions sebagai secret `CLOUDFLARE_API_TOKEN`. Jangan gunakan token proyek lain. Tanpa secret, workflow hanya memvalidasi build. Jangan aktifkan Workers Builds native bersamaan agar tidak terjadi deployment ganda. Runtime DATABASE_URL, BETTER_AUTH_SECRET, GEMINI_API_KEY tetap di Cloudflare Worker, bukan workflow.
