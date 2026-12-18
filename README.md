@@ -55,3 +55,23 @@ Terapkan db/003_school_operations.sql sebagai owner sebelum deploy. Migrasi adit
 
 ### Android notification center (v0.2)
 Migration `db/004_notifications.sql` adds a per-account read timestamp and private push-device/outbox tables (no sample data in production). School and guardian scope is rechecked at delivery, and lockscreen messages are generic. The Flutter notification center supports attendance/news and an opt-in audible local schedule reminder in WIB. Local reminder timing is approximate and requires sync after reboot/schedule changes. FCM is optional and intentionally inactive until configured. See [mobile/README.md](mobile/README.md) for configuration and tests.
+
+
+## Firebase Cloud Messaging commissioning
+The preview Worker is configured for Firebase project `amanah-smart` using
+`FCM_PROJECT_ID` and dedicated, FCM-scoped `FCM_SERVICE_ACCOUNT_JSON` secrets.
+Never commit or expose the service-account JSON. The Android preview was built
+with the matching public client configuration.
+
+The Google OAuth + FCM API validation was successful in the deployed Worker
+using `validate_only: true`; actual device delivery requires a real opted-in
+authorized Android account and end-to-end testing. A foundation administrator
+can POST `/api/admin/notifications/provider-check` for a rate-limited dry run.
+The public commissioning endpoint `/api/health/push-check` is disabled by
+default via `FCM_DIAGNOSTIC_ENABLED=false` and must remain disabled after testing.
+
+Retry schedule: `*/30 23,0-10 * * *` (daily 06:00–17:30 WIB). Immediate
+push delivery still starts when an authorized notification-producing event
+is written; the cron is a retry mechanism. Empty outboxes do not request a
+Google OAuth token. A cron interval can delay retries and should be reviewed
+against real school hours and free-plan compute usage before production rollout.

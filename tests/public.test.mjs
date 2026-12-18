@@ -30,3 +30,26 @@ test('Mobile route and school operation endpoints fail closed without credential
 
 test('Notification routes fail closed without credentials',async()=>{for(const path of ['/api/mobile/notifications','/api/mobile/notifications/read','/api/mobile/notifications/device'])assert.equal((await req(path,{method:path.endsWith('notifications')?'GET':'POST',...(path.endsWith('notifications')?{}:{body:'{}'})})).status,503)});
 test('Remote push is disabled without credentials and uses generic content',async()=>{const {sendPendingPush,genericPush}=await import('../src/lib/notifications.ts');assert.deepEqual(await sendPendingPush({}),{processed:0,configured:false});assert.match(genericPush('student_event').body,/Masuk ke aplikasi/);assert.match(genericPush('post').body,/Buka aplikasi/)});
+
+test('public FCM commissioning route is disabled by default',async()=>{assert.equal((await req('/api/health/push-check')).status,404)});
+test('FCM provider validation uses fresh OAuth and validate_only with no real device',async()=>{
+ const {verifyPushProvider}=await import('../src/lib/notifications.ts');
+ const {generateKeyPairSync}=await import('node:crypto');
+ const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const key=privateKey.export({type:'pkcs8',format:'pem'});
+ const env={DATABASE_URL:'postgres://example.invalid/test',FCM_PROJECT_ID:'example-test',FCM_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'example-test',client_email:'test@example-test.iam.gserviceaccount.com',private_key:key,private_key_id:'test'})};
+ let calls=0;
+ const result=await verifyPushProvider(env,async(url,o)=>{
+  calls++;
+  if(calls===1){assert.equal(url,'https://oauth2.googleapis.com/token');assert.equal(o.body.get('grant_type'),'urn:ietf:params:oauth:grant-type:jwt-bearer');return Response.json({access_token:'fake-token',expires_in:3600})}
+  assert.equal(url,'https://fcm.googleapis.com/v1/projects/example-test/messages:send');
+  assert.equal(o.headers.Authorization,'Bearer fake-token');
+  const body=JSON.parse(o.body);assert.equal(body.validate_only,true);assert.equal(body.message.topic,'amanah-smart-provider-validation');assert.equal(body.message.token,undefined);
+  return Response.json({name:'validated'});
+ });
+ assert.equal(calls,2);assert.deepEqual(result,{configured:true,verified:true,reason:'validated'});
+});
+test('invalid FCM credentials never call Google',async()=>{
+ const {verifyPushProvider}=await import('../src/lib/notifications.ts');
+ assert.deepEqual(await verifyPushProvider({DATABASE_URL:'unused',FCM_PROJECT_ID:'expected',FCM_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'other'})},async()=>{throw new Error('Unexpected network request')}),{configured:true,verified:false,reason:'oauth_or_credentials_failed'});
+});

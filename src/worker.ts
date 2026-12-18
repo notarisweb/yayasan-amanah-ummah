@@ -8,8 +8,8 @@ import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
-import {sendPendingPush,wakePush,pushConfigured} from './lib/notifications';
-export type Env={FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
+import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
+export type Env={FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
@@ -58,6 +58,14 @@ async function rate(c:any,scope:string,max:number,seconds:number){
  const rows=await sql`INSERT INTO api_usage(key,count,expires_at) VALUES(${key},1,now()+(${seconds} * interval '1 second')) ON CONFLICT(key) DO UPDATE SET count=api_usage.count+1 RETURNING count`;
  return Number(rows[0].count)<=max;
 }
+// The normally disabled operator commissioning route only performs a fixed FCM dry run.
+app.get('/api/health/push-check',async c=>{
+ if(c.env.FCM_DIAGNOSTIC_ENABLED!=='true')return error(c,'Endpoint tidak ditemukan.',404);
+ if(!authReady(c.env))return error(c,'Layanan belum dikonfigurasi.',503);
+ if(!await rate({...c,req:{header:()=> 'global'},env:c.env},'fcm-commissioning',2,300))return error(c,'Pemeriksaan sementara dibatasi.',429);
+ const result=await verifyPushProvider(c.env);
+ return c.json(result,result.verified?200:503);
+});
 // Invitation is provisioned by the operator; no public signup or role assignment.
 app.post('/api/activate-admin',async c=>{
  if(!authReady(c.env))return error(c,'Aktivasi belum tersedia.',503);
@@ -125,6 +133,12 @@ app.use('/api/admin/*',async(c,next)=>{
  const {auth,pool}=makeAuth(c.env.DATABASE_URL!,c.env.BETTER_AUTH_SECRET!,c.env.BETTER_AUTH_URL!);
  try{const session=await auth.api.getSession({headers:c.req.raw.headers});if(!session)return error(c,'Silakan masuk terlebih dahulu.',401);
  const rows=await db(c.env)`SELECT role,school_id FROM memberships WHERE user_id=${session.user.id}`;if(!rows.length)return error(c,'Akun belum memiliki hak akses.',403);c.set('member',{role:rows[0].role,school_id:rows[0].school_id,userId:session.user.id,name:session.user.name} as Member);await next();}finally{await pool.end()}
+});
+// Durable, foundation-admin-only support check. Does not send a notification.
+app.post('/api/admin/notifications/provider-check',async c=>{
+ if(c.get('member').role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ if(!await rate({...c,req:{header:()=> 'global'},env:c.env},'fcm-admin-check',2,300))return error(c,'Pemeriksaan sementara dibatasi.',429);
+ const result=await verifyPushProvider(c.env);return c.json(result,result.verified?200:503);
 });
 app.get('/api/admin/dashboard',async c=>{
  const sql=db(c.env),m=c.get('member'),id=m.school_id;
