@@ -33,7 +33,7 @@ Buat project khusus Yayasan Amanah Ummah (Singapore) terpisah dari project Mersi
 ## Deploy Cloudflare
 Repo GitHub: notarisweb/yayasan-amanah-ummah. Pilih Workers & Pages → Create → Import Git repository → repo ini. Build command: `npm ci && npm run build`. Deploy command: `npx wrangler deploy`. `wrangler.jsonc` mengatur aset statis Astro sekaligus routing `/api/*` ke Worker. Nama Worker baru `amanah-ummah-preview` agar tidak merombak domain lama.
 Sebagai secret di Worker (bukan GitHub/vars publik), masukkan DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, GEMINI_API_KEY. BETTER_AUTH_URL adalah origin aktual Worker, bukan domain lama jika hanya preview.
-Pilih GEMINI_MODEL yang tersedia di Google AI Studio dan sesuaikan `wrangler.jsonc`. API key disimpan di Cloudflare secrets. Uji chat dan cek kebijakan pemrosesan data Google; jangan gunakan data pribadi.
+Default GEMINI_MODEL adalah `gemini-3.5-flash-lite` (pengganti 2.5 Flash); cocokkan dengan model yang tersedia untuk API key proyek Google AI Studio. Parameter sampling kustom dihapus sesuai ketentuan migrasi model. API key disimpan di Cloudflare secrets. Uji chat dan cek kebijakan pemrosesan data Google; jangan gunakan data pribadi.
 Jangan ubah PPDB_ENABLED menjadi true sebelum yayasan mengesahkan formulir, pemberitahuan privasi, verifikasi, perlindungan anak, rate limit/Turnstile, penyimpanan, retensi, dan operasi pendaftaran.
 Jangan hubungkan domain produksi hingga staging lulus acceptance test.
 
