@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {foundation,news} from './content';
 const publicHttps=z.string().trim().max(1000).refine(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}},'Gunakan URL HTTPS yang valid.');
+const whatsappUrl=z.string().trim().regex(/^https:\/\/wa\.me\/[1-9][0-9]{7,14}$/);
 const imageUrl=z.union([z.literal(''),publicHttps]);
 export const settingsSchema=z.object({
  brand_name:z.string().trim().min(2).max(40),
@@ -10,7 +11,8 @@ export const settingsSchema=z.object({
  address:z.string().trim().min(2).max(250),
  email:z.email().max(160),
  phone:z.string().trim().regex(/^[+0-9 ()-]{7,25}$/),
- whatsapp:z.string().trim().regex(/^https:\/\/wa\.me\/[1-9][0-9]{7,14}$/),
+ whatsapp:whatsappUrl,
+ humas_whatsapp:whatsappUrl.default('https://wa.me/6285700700135'),
  donate:publicHttps,
  logo_url:imageUrl,
  hero_image_url:publicHttps,
@@ -29,6 +31,7 @@ export const defaultSettings:SiteSettings={
  email:foundation.email,
  phone:foundation.phone,
  whatsapp:foundation.whatsapp,
+ humas_whatsapp:'https://wa.me/6285700700135',
  donate:foundation.donate,
  logo_url:'',
  hero_image_url:news[0].image,

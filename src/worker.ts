@@ -8,9 +8,10 @@ import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
-type Env={DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
-type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
-const app=new Hono<{Bindings:Env;Variables:{member:Member}}>();
+export type Env={DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
+export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
+import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
+const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return defaultSettings;const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return readSettings(rows[0]?.content)}
 const authReady=(e:Env)=>Boolean(e.DATABASE_URL&&e.BETTER_AUTH_SECRET&&e.BETTER_AUTH_URL);
@@ -64,12 +65,12 @@ app.post('/api/activate-admin',async c=>{
  if(!await rate(c,'admin-activation',5,900))return error(c,'Terlalu banyak percobaan. Coba lagi nanti.',429);
  const digest=bytesToHex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.data.token)));
  const sql=db(c.env);
- const pending=await sql`SELECT v.id FROM "verification" v JOIN "account" a ON a.id=v.id JOIN memberships m ON m.user_id=a."userId" WHERE v.identifier='admin-activation:v1' AND v.value=${digest} AND v."expiresAt">now() AND a."providerId"='credential' AND a.password IS NULL AND m.role='foundation_admin'`;
+ const pending=await sql`SELECT v.id FROM "verification" v JOIN "account" a ON a.id=v.id WHERE v.identifier IN ('admin-activation:v1','mobile-activation:v1') AND v.value=${digest} AND v."expiresAt">now() AND a."providerId"='credential' AND a.password IS NULL AND ((v.identifier='admin-activation:v1' AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a."userId" AND m.role IN ('foundation_admin','school_admin'))) OR (v.identifier='mobile-activation:v1' AND EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.user_id=a."userId" AND p.enabled)))`;
  if(!pending.length)return error(c,'Tautan aktivasi tidak valid, kedaluwarsa, atau sudah digunakan.',400);
  const passwordHash=await hashPassword(p.data.password);
  const rows=await sql`WITH claim AS (
  UPDATE "verification" SET "expiresAt"=now(),"updatedAt"=now()
- WHERE id=${pending[0].id} AND identifier='admin-activation:v1' AND value=${digest} AND "expiresAt">now()
+ WHERE id=${pending[0].id} AND identifier IN ('admin-activation:v1','mobile-activation:v1') AND value=${digest} AND "expiresAt">now()
  RETURNING id
  ) UPDATE "account" a SET password=${passwordHash},"updatedAt"=now()
  FROM claim WHERE a.id=claim.id AND a.password IS NULL AND a."providerId"='credential' RETURNING a."userId"`;
@@ -86,8 +87,8 @@ app.post('/api/public/applications',async c=>{
 });
 const fallback=(q:string,site:SiteSettings=defaultSettings)=>{
  const s=q.toLowerCase();if(/sekolah|unit|ra |smp|sd|mi /.test(s))return 'Unit yang tercantum di situs yayasan: '+schools.map(s=>s.name).join(', ')+'. Silakan gunakan menu Unit sekolah.';
- if(/ppdb|spmb|daftar|biaya|kuota|jadwal/.test(s))return 'Jadwal, biaya dan kuota PPDB belum dikonfirmasi di portal ini. Silakan pilih sekolah di menu PPDB atau hubungi humas '+site.phone+'.';
- if(/kontak|alamat|nomor|telepon|whatsapp/.test(s))return 'Kantor pusat: '+site.address+'. Kontak '+site.phone+'. Email '+site.email+'.';
+ if(/ppdb|spmb|daftar|biaya|kuota|jadwal/.test(s))return 'Jadwal, biaya dan kuota PPDB belum dikonfirmasi di portal ini. Silakan pilih sekolah di menu PPDB atau hubungi petugas humas melalui '+site.humas_whatsapp+'.';
+ if(/kontak|alamat|nomor|telepon|whatsapp|humas|\bwa\b/.test(s))return 'Kantor pusat: '+site.address+'. Kontak kantor '+site.phone+'. WhatsApp petugas Humas '+site.humas_whatsapp+'. Email '+site.email+'.';
  if(/donasi|sumbang/.test(s))return 'Tautan donasi resmi: '+site.donate+'. Pastikan informasi tujuan donasi benar sebelum melanjutkan.';
  return foundation.description+' Untuk informasi lebih lengkap silakan hubungi humas resmi.';
 };
@@ -95,7 +96,7 @@ app.post('/api/public/chat',async c=>{
  const p=await data(c,z.object({messages:z.array(z.object({role:z.enum(['user','assistant']),text:limit(1000)})).min(1).max(8)}));if(!p.success)return error(c,'Pertanyaan tidak valid.');
  const question=p.data.messages.at(-1);if(!question||question.role!=='user')return error(c,'Pertanyaan tidak valid.');
  const site=await getSettings(c.env).catch(()=>defaultSettings);
- if(!c.env.GEMINI_API_KEY||!c.env.GEMINI_MODEL||!authReady(c.env))return c.json({answer:'Mode informasi dasar (Gemini belum aktif). '+fallback(question.text,site),mode:'fallback',reason:'not_configured',sources:[site.whatsapp,'https://yayasanamanahummah.id/']});
+ if(!c.env.GEMINI_API_KEY||!c.env.GEMINI_MODEL||!authReady(c.env))return c.json({answer:'Mode informasi dasar (Gemini belum aktif). '+fallback(question.text,site),mode:'fallback',reason:'not_configured',sources:['https://yayasanamanahummah.id/']});
  if(!await rate(c,'chat',12,3600))return error(c,'Batas percakapan sementara tercapai.',429);
  if(!await rate({...c,req:{header:()=> 'global'},env:c.env},'chat-global',200,86400))return error(c,'Layanan chat mencapai batas harian.',429);
  // Only approved public data, never student, employee, applicant or auth tables.
@@ -103,7 +104,7 @@ app.post('/api/public/chat',async c=>{
  const units=await sql`SELECT name,level,location,website,phone,description FROM schools WHERE active ORDER BY name`;
  const posts=await sql`SELECT title,summary,category FROM posts WHERE status='published' ORDER BY updated_at DESC LIMIT 15`;
  const cycles=await sql`SELECT s.name AS school,ac.name,ac.opens_on,ac.closes_on,ac.description FROM admission_cycles ac JOIN schools s ON s.id=ac.school_id WHERE ac.published AND current_date BETWEEN ac.opens_on AND ac.closes_on LIMIT 30`;
- const context=JSON.stringify({currentContact:{name:site.full_name,address:site.address,email:site.email,phone:site.phone,whatsapp:site.whatsapp,donate:site.donate},profile:knowledge,schools:units,knowledge:k,posts,ppdb:c.env.PPDB_ENABLED==='true'?cycles:[]}).slice(0,45000);
+ const context=JSON.stringify({currentContact:{name:site.full_name,address:site.address,email:site.email,phone:site.phone,officeWhatsapp:site.whatsapp,humasWhatsapp:site.humas_whatsapp,humasPhone:'+'+site.humas_whatsapp.split('/').pop(),donate:site.donate},profile:knowledge,schools:units,knowledge:k,posts,ppdb:c.env.PPDB_ENABLED==='true'?cycles:[]}).slice(0,45000);
  const model=c.env.GEMINI_MODEL.replace(/^models\//,'');
  if(!/^gemini-[a-z0-9.-]+$/i.test(model))return error(c,'Model AI belum dikonfigurasi.',503);
  const result=await askGemini(c.env.GEMINI_API_KEY,model,context,p.data.messages.filter(m=>m.role==='user').map(m=>m.text));
@@ -153,5 +154,6 @@ app.post('/api/admin/knowledge',async c=>{const m=c.get('member'),p=await data(c
  await sql`INSERT INTO knowledge(id,school_id,title,body,source,published) VALUES(${id},${d.school_id},${d.title},${d.body},${d.source||null},${d.published}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,source=excluded.source,published=excluded.published,updated_at=now()`;await audit(sql,m,'knowledge.save',id);return c.json({ok:true})});
 app.post('/api/admin/cycles',async c=>{const m=c.get('member'),p=await data(c,z.object({school_id:schoolId,name:limit(100),opens_on:z.iso.date(),closes_on:z.iso.date(),description:z.string().max(2000),published:z.boolean()}));if(!p.success||p.data.closes_on<p.data.opens_on)return error(c,'Tanggal atau data gelombang tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env);const rows=await sql`INSERT INTO admission_cycles(school_id,name,opens_on,closes_on,description,published) VALUES(${d.school_id},${d.name},${d.opens_on},${d.closes_on},${d.description},${d.published}) RETURNING id`;await audit(sql,m,'cycle.create',rows[0].id);return c.json({ok:true},201)});
 app.post('/api/admin/applications/status',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid(),status:z.enum(['submitted','reviewing','verified','withdrawn'])}));if(!p.success)return error(c,'Status tidak valid.');const d=p.data,sql=db(c.env);const rows=await sql`UPDATE applications a SET status=${d.status} FROM admission_cycles ac WHERE a.cycle_id=ac.id AND a.id=${d.id}::uuid AND (${m.school_id}::text IS NULL OR ac.school_id=${m.school_id}) RETURNING a.id`;if(!rows.length)return error(c,'Pendaftaran tidak ditemukan.',404);await audit(sql,m,'application.status',d.id);return c.json({ok:true})});
+registerSchoolOperations(app,rate);
 app.notFound(c=>error(c,'Endpoint tidak ditemukan.',404));
 export default {fetch:app.fetch};

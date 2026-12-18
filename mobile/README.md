@@ -1,0 +1,6 @@
+# Amanah Smart Android (preview)
+Flutter native app, connected to the same Cloudflare Worker/Neon database as the foundation website. No credentials, private data, or Gemini key in the app. Users are invited from Admin → Jadwal, Absensi & Aplikasi → Akun aplikasi. The activation link is one-use/24h; choose a password privately, then log in with the app. Access can be disabled; parent-child relationships can be revoked independently.
+ 
+GitHub Actions “Build Amanah Smart Android preview” creates the Android scaffold, runs analyzer/tests, and produces an installable debug APK. It is **not** a Play Store release. Production requires a signed release, testing on actual Android devices, privacy/security review, and change from preview domain to the approved production domain. The app requires Internet and reads fresh data. Pull-to-refresh updates the parent status and school news. Self-reported staff attendance is explicitly labeled; verified QR and background push notifications/teaching sound reminders are not yet implemented. No automatic pickup decision: school staff must confirm each event.
+ 
+Next: FCM project, Cloudflare service-account credentials stored as secrets, notification opt-in/device token lifecycle, outbox & retry, schedule reminders with timezone, actual device testing. No private student data is sent to Gemini.

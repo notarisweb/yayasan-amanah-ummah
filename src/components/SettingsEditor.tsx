@@ -4,7 +4,7 @@ import {settingsSchema,readSettings,type SiteSettings} from '../lib/settings';
 type Field={key:keyof SiteSettings;label:string;type?:string;wide?:boolean;optional?:boolean};
 const groups:{title:string;icon:typeof Globe;fields:Field[]}[]=[
  {title:'Identitas yayasan',icon:Globe,fields:[{key:'brand_name',label:'Nama pendek'},{key:'full_name',label:'Nama resmi yayasan'},{key:'location',label:'Kota / lokasi'},{key:'tagline',label:'Slogan',wide:true}]},
- {title:'Kontak dan tautan resmi',icon:Phone,fields:[{key:'email',label:'Email humas',type:'email'},{key:'phone',label:'Nomor telepon',type:'tel'},{key:'address',label:'Alamat kantor',wide:true},{key:'whatsapp',label:'Tautan WhatsApp (https://wa.me/...)',type:'url',wide:true},{key:'donate',label:'Tautan donasi resmi (HTTPS)',type:'url',wide:true}]},
+ {title:'Kontak dan tautan resmi',icon:Phone,fields:[{key:'email',label:'Email humas',type:'email'},{key:'phone',label:'Nomor telepon',type:'tel'},{key:'address',label:'Alamat kantor',wide:true},{key:'whatsapp',label:'WhatsApp kantor (https://wa.me/...)',type:'url',wide:true},{key:'humas_whatsapp',label:'WhatsApp petugas Humas AI (https://wa.me/...)',type:'url',wide:true},{key:'donate',label:'Tautan donasi resmi (HTTPS)',type:'url',wide:true}]},
  {title:'Logo dan tampilan beranda',icon:Image,fields:[{key:'logo_url',label:'URL logo resmi (opsional)',type:'url',wide:true,optional:true},{key:'hero_image_url',label:'URL gambar utama (HTTPS)',type:'url',wide:true},{key:'hero_image_alt',label:'Deskripsi aksesibilitas gambar',wide:true},{key:'hero_caption_label',label:'Label gambar',optional:true},{key:'hero_caption',label:'Keterangan foto',optional:true}]}
 ];
 export default function SettingsEditor({initial,onSaved}:{initial:unknown;onSaved:()=>void}){
