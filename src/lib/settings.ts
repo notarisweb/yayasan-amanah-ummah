@@ -1,0 +1,41 @@
+import {z} from 'zod';
+import {foundation,news} from './content';
+const publicHttps=z.string().trim().max(1000).refine(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}},'Gunakan URL HTTPS yang valid.');
+const imageUrl=z.union([z.literal(''),publicHttps]);
+export const settingsSchema=z.object({
+ brand_name:z.string().trim().min(2).max(40),
+ full_name:z.string().trim().min(2).max(120),
+ location:z.string().trim().min(2).max(100),
+ tagline:z.string().trim().min(2).max(180),
+ address:z.string().trim().min(2).max(250),
+ email:z.email().max(160),
+ phone:z.string().trim().regex(/^[+0-9 ()-]{7,25}$/),
+ whatsapp:z.string().trim().regex(/^https:\/\/wa\.me\/[1-9][0-9]{7,14}$/),
+ donate:publicHttps,
+ logo_url:imageUrl,
+ hero_image_url:publicHttps,
+ hero_image_alt:z.string().trim().min(2).max(220),
+ hero_caption_label:z.string().trim().max(80),
+ hero_caption:z.string().trim().max(140),
+});
+export const postImageSchema=imageUrl.optional();
+export type SiteSettings=z.infer<typeof settingsSchema>;
+export const defaultSettings:SiteSettings={
+ brand_name:'Amanah Ummah',
+ full_name:foundation.name,
+ location:'Surakarta, Jawa Tengah',
+ tagline:foundation.tagline,
+ address:foundation.address,
+ email:foundation.email,
+ phone:foundation.phone,
+ whatsapp:foundation.whatsapp,
+ donate:foundation.donate,
+ logo_url:'',
+ hero_image_url:news[0].image,
+ hero_image_alt:'Dokumentasi kegiatan pendidik Yayasan Amanah Ummah dari situs resmi',
+ hero_caption_label:'Pengembangan pendidikan',
+ hero_caption:'Bersama, bertumbuh untuk umat.',
+};
+export function readSettings(raw:unknown):SiteSettings{
+ const p=settingsSchema.safeParse(raw);return p.success?p.data:defaultSettings;
+}

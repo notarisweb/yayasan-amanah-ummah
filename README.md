@@ -33,13 +33,14 @@ Buat project khusus Yayasan Amanah Ummah (Singapore) terpisah dari project Mersi
 ## Deploy Cloudflare
 Repo GitHub: notarisweb/yayasan-amanah-ummah. Pilih Workers & Pages → Create → Import Git repository → repo ini. Build command: `npm ci && npm run build`. Deploy command: `npx wrangler deploy`. `wrangler.jsonc` mengatur aset statis Astro sekaligus routing `/api/*` ke Worker. Nama Worker baru `amanah-ummah-preview` agar tidak merombak domain lama.
 Sebagai secret di Worker (bukan GitHub/vars publik), masukkan DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, GEMINI_API_KEY. BETTER_AUTH_URL adalah origin aktual Worker, bukan domain lama jika hanya preview.
-Default GEMINI_MODEL adalah `gemini-3.5-flash-lite` (pengganti 2.5 Flash); cocokkan dengan model yang tersedia untuk API key proyek Google AI Studio. Parameter sampling kustom dihapus sesuai ketentuan migrasi model. API key disimpan di Cloudflare secrets. Uji chat dan cek kebijakan pemrosesan data Google; jangan gunakan data pribadi.
+Default GEMINI_MODEL adalah `gemini-3.5-flash-lite` (pengganti 2.5 Flash); cocokkan dengan model yang tersedia untuk API key proyek Google AI Studio. Integrasi memakai Gemini Interactions API stateless (store=false), tanpa parameter sampling custom. Respons fallback menyertakan kode kondisi yang aman, bukan informasi rahasia. API key disimpan di Cloudflare secrets. Uji chat dan cek kebijakan pemrosesan data Google; jangan gunakan data pribadi.
 Jangan ubah PPDB_ENABLED menjadi true sebelum yayasan mengesahkan formulir, pemberitahuan privasi, verifikasi, perlindungan anak, rate limit/Turnstile, penyimpanan, retensi, dan operasi pendaftaran.
 Jangan hubungkan domain produksi hingga staging lulus acceptance test.
 
 ## Catatan implementasi
 - Autentikasi adalah Better Auth self-managed di database project, bukan Neon Managed Auth. Tidak mengubah neon_auth project lama.
-- CMS saat ini editor berbasis teks untuk 3 bagian beranda, berita/draf & daftar sekolah, belum page builder WordPress, media library R2, upload dokumen, editing seluruh layout homepage, atau workflows approval lengkap.
+- CMS mencakup editor teks untuk 3 bagian beranda, berita/draf dengan foto sampul dan URL artikel yang dapat dibagikan, daftar sekolah, dan pengaturan identitas website, logo, gambar utama, kontak serta donasi melalui dashboard. Belum ada page builder WordPress, media library R2, upload dokumen, editor seluruh layout homepage, atau workflow persetujuan lengkap.
+- Update database yang sudah berjalan: terapkan `db/002_cms_settings.sql` sebagai owner sebelum deploy. Pengaturan default digunakan bila belum ada row. Admin yayasan berwenang mengubah pengaturan publik. Gambar masih menggunakan URL HTTPS, bukan upload file.
 - Sistem informasi awal berupa daftar/tambah siswa dan karyawan; belum payroll, absensi, keuangan, impor data, ekspor laporan, audit UI, MFA, reset password/email, manajemen pengguna visual atau CRUD lengkap.
 - Knowledge base memasukkan hingga 100 entri publik dan DB publik dengan batas panjang; belum vector search/embedding, PDF ingestion, riwayat chat, streaming, atau evaluasi terstruktur. Gemini dapat keliru; hubungkan humas manusia.
 - Belum ada gateway pembayaran, keputusan otomatis kelulusan, pengumuman pribadi, atau upload berkas anak. Pendaftaran dibuat sebagai pengajuan awal, bukan penerimaan.

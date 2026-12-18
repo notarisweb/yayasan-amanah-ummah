@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {Pool} from '@neondatabase/serverless';
 import {betterAuth} from 'better-auth';
 import {schools,knowledge} from '../src/lib/content.ts';
+import {defaultSettings} from '../src/lib/settings.ts';
 const {DATABASE_URL, DATABASE_URL_UNPOOLED, BETTER_AUTH_SECRET, BETTER_AUTH_URL, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_SCHOOL_ID}=process.env;
 if(!DATABASE_URL||!BETTER_AUTH_SECRET||!BETTER_AUTH_URL)throw Error('DATABASE_URL, BETTER_AUTH_SECRET, dan BETTER_AUTH_URL wajib diisi.');
 if(BETTER_AUTH_SECRET.length<32)throw Error('BETTER_AUTH_SECRET minimal 32 karakter, buat nilai acak.');
@@ -9,6 +10,8 @@ if(!ADMIN_EMAIL||!ADMIN_PASSWORD||ADMIN_PASSWORD.length<12)throw Error('ADMIN_EM
 const pool=new Pool({connectionString:DATABASE_URL_UNPOOLED||DATABASE_URL});
 try{
  await pool.query(await readFile(new URL('../db/001_initial.sql',import.meta.url),'utf8'));
+ await pool.query(await readFile(new URL('../db/002_cms_settings.sql',import.meta.url),'utf8'));
+ await pool.query("INSERT INTO site_settings(id,content) VALUES('foundation',$1::jsonb) ON CONFLICT(id) DO NOTHING",[JSON.stringify(defaultSettings)]);
  for(const s of schools) await pool.query('INSERT INTO schools(id,name,level,location,website,phone,description) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING',[s.id,s.name,s.level,s.location,s.website,s.phone||null,s.description||'']);
  for(const k of knowledge)await pool.query('INSERT INTO knowledge(title,body,source,published) SELECT $1,$2,$3,true WHERE NOT EXISTS (SELECT 1 FROM knowledge WHERE title=$1 AND school_id IS NULL)',[k.title,k.body,k.source]);
  const auth=betterAuth({database:pool,baseURL:BETTER_AUTH_URL,secret:BETTER_AUTH_SECRET,emailAndPassword:{enabled:true,minPasswordLength:12}});

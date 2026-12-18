@@ -1,4 +1,4 @@
 ---
-import {foundation} from '../lib/content';
+import {Footer} from './PublicChrome';
 ---
-<footer class="footer"><div class="wrap footer-grid"><div><div class="brand"><span class="brand-mark">AU</span><strong>Amanah Ummah</strong></div><p>{foundation.tagline}</p></div><div><h3>Jelajahi</h3><a href="/#profil">Profil yayasan</a><a href="/#sekolah">Unit pendidikan</a><a href="/ppdb/">PPDB Online</a><a href="/admin/">Portal internal</a></div><div><h3>Kantor pusat</h3><p>{foundation.address}</p><a href={'mailto:'+foundation.email}>{foundation.email}</a><a href={foundation.whatsapp}>{foundation.phone}</a></div></div><div class="wrap foot-bottom"><span>© {new Date().getFullYear()} Yayasan Amanah Ummah Surakarta</span><a href="https://yayasanamanahummah.id/" target="_blank" rel="noopener">Sumber informasi resmi ↗</a></div></footer>
+<Footer client:load/>
