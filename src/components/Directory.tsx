@@ -1,0 +1,9 @@
+import {useEffect,useMemo,useState} from 'react';
+import {Search,School as SchoolIcon,MapPin,ArrowUpRight} from 'lucide-react';
+import type {School} from '../lib/content';
+export default function Directory({initial}:{initial:School[]}) {
+ const [schools,setSchools]=useState(initial),[q,setQ]=useState(''),[filter,setFilter]=useState('Semua'),[more,setMore]=useState(false);
+ useEffect(()=>{fetch('/api/public/schools').then(r=>r.ok?r.json():null).then(d=>{if(d?.schools?.length)setSchools(d.schools)}).catch(()=>{})},[]);
+ const results=useMemo(()=>schools.filter(s=>(filter==='Semua'||s.level===filter)&& (s.name+' '+s.location).toLowerCase().includes(q.toLowerCase())),[schools,q,filter]);
+ return <><div className="directory-toolbar"><div className="tabs">{['Semua','RA','SD / MI','SMP'].map(f=><button key={f} onClick={()=>{setFilter(f);setMore(false)}} className={f===filter?'active':''}>{f}</button>)}</div><label className="search"><Search size={18}/><input placeholder="Cari unit sekolah" value={q} onChange={e=>{setQ(e.target.value);setMore(false)}}/></label></div><div className="school-grid">{(more?results:results.slice(0,6)).map(s=><article className="school-card" key={s.id}><div className="school-top"><span className="school-icon"><SchoolIcon size={25}/></span><span className="tag">{s.level}</span></div><h3>{s.name}</h3><p><MapPin size={15}/>{s.location}</p><div className="school-links"><a className="text-link" href={'/ppdb/?school='+encodeURIComponent(s.id)}>Info PPDB <ArrowUpRight size={15}/></a>{s.website&&<a href={s.website} target="_blank" rel="noreferrer">Situs sekolah ↗</a>}</div></article>)}</div>{!results.length&&<p className="empty">Tidak ada sekolah yang sesuai.</p>}{results.length>6&&<button className="button outline centered" onClick={()=>setMore(!more)}>{more?'Tampilkan lebih sedikit':'Lihat semua '+results.length+' unit'}</button>}</>;
+}

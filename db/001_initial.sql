@@ -1,0 +1,25 @@
+-- Fresh dedicated project only. No DROP or seed of personal data.
+CREATE TABLE IF NOT EXISTS "user" (id text PRIMARY KEY,name text NOT NULL,email text NOT NULL UNIQUE,"emailVerified" boolean NOT NULL DEFAULT false,image text,"createdAt" timestamptz NOT NULL,"updatedAt" timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS "session" (id text PRIMARY KEY,"expiresAt" timestamptz NOT NULL,token text UNIQUE NOT NULL,"createdAt" timestamptz NOT NULL,"updatedAt" timestamptz NOT NULL,"ipAddress" text,"userAgent" text,"userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS "account" (id text PRIMARY KEY,"accountId" text NOT NULL,"providerId" text NOT NULL,"userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,"accessToken" text,"refreshToken" text,"idToken" text,"accessTokenExpiresAt" timestamptz,"refreshTokenExpiresAt" timestamptz,scope text,password text,"createdAt" timestamptz NOT NULL,"updatedAt" timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS "verification" (id text PRIMARY KEY,identifier text NOT NULL,value text NOT NULL,"expiresAt" timestamptz NOT NULL,"createdAt" timestamptz NOT NULL,"updatedAt" timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS "rateLimit" (id text PRIMARY KEY,key text UNIQUE NOT NULL,count integer NOT NULL,"lastRequest" bigint NOT NULL);
+CREATE INDEX IF NOT EXISTS auth_session_user ON "session"("userId");
+CREATE INDEX IF NOT EXISTS auth_account_user ON "account"("userId");
+CREATE INDEX IF NOT EXISTS auth_verification_identifier ON "verification"(identifier);
+CREATE TABLE IF NOT EXISTS schools (id text PRIMARY KEY,name text NOT NULL,level text NOT NULL CHECK(level IN ('RA','SD / MI','SMP','Lainnya')),location text NOT NULL,website text,phone text,description text NOT NULL DEFAULT '',active boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS memberships (user_id text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,role text NOT NULL CHECK(role IN ('foundation_admin','school_admin')),school_id text REFERENCES schools(id), CHECK((role='foundation_admin' AND school_id IS NULL) OR (role='school_admin' AND school_id IS NOT NULL)));
+CREATE TABLE IF NOT EXISTS posts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id text REFERENCES schools(id),title text NOT NULL,category text NOT NULL,summary text NOT NULL,body text NOT NULL,status text NOT NULL CHECK(status IN ('draft','published')) DEFAULT 'draft',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS knowledge (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id text REFERENCES schools(id),title text NOT NULL,body text NOT NULL,source text, published boolean NOT NULL DEFAULT false, updated_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS employees (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id text NOT NULL REFERENCES schools(id),name text NOT NULL,position text NOT NULL,status text NOT NULL DEFAULT 'aktif',created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS students (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id text NOT NULL REFERENCES schools(id),name text NOT NULL,class_name text NOT NULL,status text NOT NULL DEFAULT 'aktif',created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS admission_cycles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id text NOT NULL REFERENCES schools(id),name text NOT NULL,opens_on date NOT NULL,closes_on date NOT NULL,description text NOT NULL DEFAULT '',published boolean NOT NULL DEFAULT false,CHECK(closes_on>=opens_on));
+CREATE TABLE IF NOT EXISTS applications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),reference text UNIQUE NOT NULL,cycle_id uuid NOT NULL REFERENCES admission_cycles(id),applicant_name text NOT NULL,guardian_name text NOT NULL,guardian_phone text NOT NULL,consented_at timestamptz NOT NULL DEFAULT now(),status text NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','reviewing','verified','withdrawn')),created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS api_usage (key text PRIMARY KEY,count integer NOT NULL,expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),actor text NOT NULL, action text NOT NULL,target text,created_at timestamptz DEFAULT now());
+CREATE INDEX IF NOT EXISTS posts_public ON posts(status,created_at DESC);
+CREATE INDEX IF NOT EXISTS knowledge_public ON knowledge(published);
+CREATE INDEX IF NOT EXISTS employees_school ON employees(school_id);
+CREATE INDEX IF NOT EXISTS students_school ON students(school_id);
+CREATE INDEX IF NOT EXISTS applications_cycle ON applications(cycle_id);
+CREATE TABLE IF NOT EXISTS pages (slug text PRIMARY KEY CHECK(slug IN ('home-hero','home-profile','home-cta')), title text NOT NULL,body text NOT NULL,status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')),updated_at timestamptz DEFAULT now());
