@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'design.dart';
 
 const leaveKinds={'izin':'Izin','sakit':'Sakit','cuti':'Cuti'};
 const leaveStatuses={'pending':'Menunggu tinjauan','approved':'Disetujui','rejected':'Ditolak'};
@@ -60,7 +61,9 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage> {
       if(loading||busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(success!=null)Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(success!))),
-      Text('Ajukan permohonan',style:Theme.of(context).textTheme.titleLarge),
+      const PremiumPanel(child:Row(children:[Icon(Icons.assignment_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Perizinan online',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Kirim permohonan kepada administrator.',style:TextStyle(color:Color(0xffe2daeb),fontSize:12))]))])),
+      const SizedBox(height:20),
+      const SectionHeading(title:'Ajukan permohonan'),
       const SizedBox(height:10),
       if(parent&&children.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Hubungi administrator untuk menghubungkan data anak.'))),
       if(!parent||children.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

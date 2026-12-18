@@ -14,3 +14,9 @@ The APK is a debug preview, not a signed Play Store release.
 
 ## Other limitations
 Pull-to-refresh updates parent status and school news. Staff self-reported attendance is explicitly labeled, not verified by QR. School staff must confirm pickup events. No live location tracking. Full signed release, security/privacy review, and actual device testing remain necessary.
+
+## v0.5.0 — Antarmuka premium
+- Palet khas Amanah Smart: charcoal/hitam, silver/abu-abu dan ungu plum.
+- Desain orisinal dengan kartu ringkasan, menu cepat, navigasi bawah, dashboard sesuai peran, serta tema yang konsisten pada login, jadwal, perizinan, notifikasi dan Humas AI.
+- Tidak mengubah endpoint, hak akses, penyimpanan sesi, atau mekanisme pengiriman notifikasi. Data ditampilkan dari akun yang aktif, bukan angka contoh.
+- APK ini masih preview debug. Uji tampilan dan interaksi di perangkat sebelum distribusi produksi.

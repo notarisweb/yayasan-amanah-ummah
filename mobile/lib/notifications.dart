@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'api.dart';
+import 'design.dart';
 
 const _channel = MethodChannel('amanah.smart/notifications');
 const _project = String.fromEnvironment('FIREBASE_PROJECT_ID');
@@ -173,7 +174,9 @@ class _NotificationPageState extends State<NotificationPage>{
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
       if(loading||busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
-      Text('Pengaturan',style:Theme.of(context).textTheme.titleLarge),
+      const PremiumPanel(child:Row(children:[Icon(Icons.notifications_active_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Pusat notifikasi',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Informasi penting dan pengingat jadwal.',style:TextStyle(color:Color(0xffe2daeb),fontSize:12))]))])),
+      const SizedBox(height:20),
+      const SectionHeading(title:'Pengaturan'),
       if(isTeacher)Card(child:Column(children:[
         SwitchListTile(value:local,onChanged:busy||loading?null:(v)=>action(()async{
           if(v){await widget.notices.enableLocal(rows(widget.home['schedules']));}else{await widget.notices.disableLocal();}
@@ -187,7 +190,7 @@ class _NotificationPageState extends State<NotificationPage>{
         TextButton(onPressed:syncAt==null||busy||!items.any((n)=>n['unread']==true)?null:()=>action(()async{await widget.api.request('/api/mobile/notifications/read',body:{'seenThrough':syncAt});}),child:const Text('Tandai dibaca'))]),
       if(!loading&&items.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(20),child:Text('Belum ada informasi baru dari sekolah atau yayasan.'))),
       for(final n in items)Card(child:ListTile(
-        leading:Icon(n['kind']=='student_event'?Icons.school_outlined:Icons.campaign_outlined,color:n['unread']==true?Theme.of(context).colorScheme.primary:Colors.grey),
+        leading:IconTile(icon:n['kind']=='student_event'?Icons.school_outlined:Icons.campaign_outlined,size:42,tint:n['unread']==true?ink:secondaryText),
         title:Text(n['title']?.toString()??'Informasi',style:TextStyle(fontWeight:n['unread']==true?FontWeight.bold:FontWeight.normal)),
         subtitle:Text('${n['kind']=='student_event'?labelStatus(n['detail']):n['detail']??''}\n${date(n['created_at'])}'),
         trailing:n['unread']==true?const Icon(Icons.circle,size:9):null,
