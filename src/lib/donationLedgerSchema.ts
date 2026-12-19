@@ -4,6 +4,7 @@ const campaignId=z.string().regex(/^[a-z0-9-]{1,60}$/);
 const date=z.iso.date();
 const note=z.string().trim().max(500).refine(s=>!/[\x00-\x08\x0b-\x1f\x7f]/.test(s));
 const fields=donorSchema.extend({campaign_id:campaignId,request_key:z.uuid()});
+export const confirmationSchema=z.object({request_key:z.uuid(),reference:z.string().regex(/^AU-[0-9A-F]{16}$/)}).strict();
 export const webDonationSchema=fields.extend({consent:z.literal(true)}).strict();
 export const adminDonationSchema=fields.extend({payment_method:z.enum(['qris','transfer','cash'])}).strict();
 export const statuses=['pending','verified','rejected','voided'] as const;

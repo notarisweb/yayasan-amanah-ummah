@@ -16,7 +16,7 @@ import {news} from './lib/content';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
 import {registerMediaStorage,mediaReferenceAllowed,type MediaBucket} from './lib/mediaStorage';
-export type Env={MEDIA_PUBLIC?:MediaBucket;MEDIA_PRIVATE?:MediaBucket;FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
+export type Env={FONNTE_TOKEN?:string;MEDIA_PUBLIC?:MediaBucket;MEDIA_PRIVATE?:MediaBucket;FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
 import {registerLeaveRequests} from './lib/leaveRequests';

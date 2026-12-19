@@ -4,7 +4,9 @@ import type {Env,Member} from '../worker';
 import type {MobileMember} from './schoolOperations';
 import {type SiteSettings} from './settings';
 import {donationReady} from './donations';
-import {webDonationSchema,adminDonationSchema,reviewDonationSchema,filtersSchema,normalizedPhone,generateReference,paymentRef} from './donationLedgerSchema';
+import {webDonationSchema,adminDonationSchema,reviewDonationSchema,filtersSchema,confirmationSchema,normalizedPhone,generateReference,paymentRef} from './donationLedgerSchema';
+
+import {fonnteConfigured,sendDonationNotification,type NotificationStatus} from './fonnte';
 
 type App=Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>;
 const db=(e:Env)=>neon(e.DATABASE_URL!);
@@ -36,6 +38,38 @@ export function registerDonationLedger(app:App,getSettings:(e:Env)=>Promise<Site
   if(inserted)return c.json({reference:inserted.reference,...payment},201);
   const [same]=await sql`SELECT reference FROM donation_transactions WHERE request_key=${d.request_key}::uuid AND campaign_id=${campaign.id} AND donor_name=${d.name} AND donor_phone=${phone} AND amount=${d.amount} AND status='pending' AND source='web'`;
   return same?c.json({reference:same.reference,...payment}):err(c,'Permintaan ini sudah digunakan. Buka kembali formulir donasi.',409);
+ });
+ // A confirmation is an assertion by the donor, not a verified payment.
+ app.post('/api/public/donations/confirm',async c=>{
+  if(!auth(c.env))return err(c,'Konfirmasi donasi belum tersedia.',503);
+  const p=confirmationSchema.safeParse(await c.req.json().catch(()=>null));if(!p.success)return err(c,'Referensi konfirmasi tidak valid.');
+  const d=p.data,sql=db(c.env);
+  if(!await rate(c,'donation-confirm',20,3600))return err(c,'Terlalu banyak permintaan. Coba lagi nanti.',429);
+  const [existing]=await sql`SELECT notification_status,confirmed_at,status FROM donation_transactions WHERE reference=${d.reference} AND request_key=${d.request_key}::uuid AND source='web'`;
+  if(!existing)return err(c,'Referensi konfirmasi tidak ditemukan.',404);
+  if(existing.confirmed_at)return c.json({confirmed:true,notification:existing.notification_status});
+  if(existing.status!=='pending')return err(c,'Transaksi sudah diperiksa admin.',409);
+  const s=await getSettings(c.env);
+  let notification:NotificationStatus='unconfigured';
+  if(fonnteConfigured(c.env.FONNTE_TOKEN)&&donationReady(s)){
+   // Cap notification attempts to reduce abuse and protect messaging quota.
+   notification=await rate({...c,env:c.env,req:{header:()=> 'global'}},'donation-fonnte-global',50,86400)?'sending':'limited';
+  }
+  const [claimed]=await sql`UPDATE donation_transactions SET confirmed_at=now(),notification_status=${notification} WHERE reference=${d.reference} AND request_key=${d.request_key}::uuid AND source='web' AND status='pending' AND confirmed_at IS NULL RETURNING reference,campaign_title,amount`;
+  if(!claimed){
+   const [same]=await sql`SELECT notification_status,confirmed_at FROM donation_transactions WHERE reference=${d.reference} AND request_key=${d.request_key}::uuid AND source='web'`;
+   return same?.confirmed_at?c.json({confirmed:true,notification:same.notification_status}):err(c,'Transaksi sudah diperiksa admin.',409);
+  }
+  if(notification==='sending'){
+   const result=await sendDonationNotification(c.env.FONNTE_TOKEN!,s.donation_admin_whatsapp,{reference:String(claimed.reference),campaign_title:String(claimed.campaign_title),amount:String(claimed.amount)});
+   await sql`UPDATE donation_transactions SET notification_status=${result} WHERE reference=${d.reference} AND request_key=${d.request_key}::uuid AND notification_status='sending'`;
+   notification=result;
+  }
+  return c.json({confirmed:true,notification});
+ });
+ app.get('/api/admin/donations/notification-status',async c=>{
+  if(c.get('member').role!=='foundation_admin')return err(c,'Akses yayasan diperlukan.',403);
+  return c.json({configured:fonnteConfigured(c.env.FONNTE_TOKEN),daily_limit:50});
  });
  app.post('/api/admin/donations/transactions',async c=>{
   const m=c.get('member');if(m.role!=='foundation_admin')return err(c,'Akses yayasan diperlukan.',403);
@@ -78,7 +112,7 @@ export function registerDonationLedger(app:App,getSettings:(e:Env)=>Promise<Site
   if(c.get('member').role!=='foundation_admin')return err(c,'Akses yayasan diperlukan.',403);
   const p=filtersSchema.safeParse(c.req.query());if(!p.success)return err(c,'Filter tidak valid.');
   const d=p.data,sql=db(c.env),offset=(d.page-1)*25;
-  const rows=await sql`SELECT id,reference,campaign_id,campaign_title,donor_name,donor_phone,amount,payment_method,source,status,created_at,payment_date,payment_reference,reviewed_at,review_note,voided_at,void_reason
+  const rows=await sql`SELECT id,reference,campaign_id,campaign_title,donor_name,donor_phone,amount,payment_method,source,status,created_at,payment_date,payment_reference,reviewed_at,review_note,voided_at,void_reason,confirmed_at,notification_status
    FROM donation_transactions WHERE (${d.campaign}='' OR campaign_id=${d.campaign})
    AND (${d.status}='all' OR status=${d.status})
    AND (NULLIF(${d.from},'')::date IS NULL OR COALESCE(payment_date,(created_at AT TIME ZONE 'Asia/Jakarta')::date)>=NULLIF(${d.from},'')::date)

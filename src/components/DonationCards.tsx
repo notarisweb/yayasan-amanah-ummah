@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,ArrowUpRight,HeartHandshake,X,MessageCircle,QrCode,ShieldCheck} from 'lucide-react';
 import {useSiteSettings} from '../lib/useSiteSettings';
 import {type Campaign,donationReady,donorSchema,confirmationUrl,presets,rupiah} from '../lib/donations';
+import type {NotificationStatus} from '../lib/fonnte';
 import '../styles/donation.css';
 
 function CampaignCard({campaign:c,open}:{campaign:Campaign;open:()=>void}){
@@ -24,6 +25,7 @@ export default function DonationCards({home=false}:{home?:boolean}){
  const settings=useSiteSettings(),[campaignId,setCampaignId]=useState(''),[filter,setFilter]=useState('all');
  const [amount,setAmount]=useState('50000'),[name,setName]=useState(''),[phone,setPhone]=useState(''),[step,setStep]=useState<'form'|'pay'>('form'),[error,setError]=useState(''),[qrisLoaded,setQrisLoaded]=useState(false),[qrisFailed,setQrisFailed]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null),requestKey=useRef(''),inFlight=useRef(false);
+ const [confirmation,setConfirmation]=useState<NotificationStatus|null>(null);
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[receipt,setReceipt]=useState<{reference:string;qris_url:string;admin_whatsapp:string}|null>(null);
  const campaign=settings.donation_campaigns.find(c=>c.id===campaignId);
  const ready=donationReady(settings),donor={name,phone,amount:Number(amount)};
@@ -31,8 +33,8 @@ export default function DonationCards({home=false}:{home?:boolean}){
  const link=campaign&&paymentSettings&&step==='pay'&&qrisLoaded&&!qrisFailed?confirmationUrl(paymentSettings,campaign,donor,receipt!.reference):null;
  const ordered=[...settings.donation_campaigns].sort((a,b)=>Number(b.active)-Number(a.active));
  const visible=home?ordered.slice(0,3):ordered.filter(c=>filter==='all'||(filter==='active'?c.active:!c.active));
- function open(c:Campaign){if(inFlight.current)return;requestKey.current=crypto.randomUUID();setConsent(false);setReceipt(null);setCampaignId(c.id);setStep('form');setName('');setPhone('');setAmount('50000');setError('');setQrisLoaded(false);setQrisFailed(false)}
- function close(){if(inFlight.current)return;dialog.current?.close();setReceipt(null);setConsent(false);setCampaignId('');setName('');setPhone('');setStep('form');setError('')}
+ function open(c:Campaign){if(inFlight.current)return;requestKey.current=crypto.randomUUID();setConsent(false);setReceipt(null);setConfirmation(null);setCampaignId(c.id);setStep('form');setName('');setPhone('');setAmount('50000');setError('');setQrisLoaded(false);setQrisFailed(false)}
+ function close(){if(inFlight.current)return;dialog.current?.close();setReceipt(null);setConfirmation(null);setConsent(false);setCampaignId('');setName('');setPhone('');setStep('form');setError('')}
  useEffect(()=>{if(campaignId&&dialog.current&&!dialog.current.open)dialog.current.showModal()},[campaignId]);
  useEffect(()=>{setQrisLoaded(false);setQrisFailed(false)},[settings.donation_qris_url,step]);
  async function submit(e:React.FormEvent<HTMLFormElement>){
@@ -48,6 +50,18 @@ export default function DonationCards({home=false}:{home?:boolean}){
    if(!/^AU-[0-9A-F]{16}$/.test(d.reference)||!donationReady({donation_enabled:true,donation_qris_url:d.qris_url,donation_admin_whatsapp:d.admin_whatsapp}))throw Error('Informasi pembayaran tidak valid.');
    setReceipt(d);setName(parsed.data.name);setStep('pay');
   }catch(err){setError(err instanceof Error?err.message:'Pencatatan gagal. Silakan coba lagi.')}
+  finally{inFlight.current=false;setBusy(false)}
+ }
+ async function confirmPayment(){
+  if(inFlight.current||!receipt||!qrisLoaded||qrisFailed||confirmation)return;
+  inFlight.current=true;setBusy(true);setError('');
+  try{
+   const r=await fetch('/api/public/donations/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_key:requestKey.current,reference:receipt.reference})});
+   const d=await r.json();
+   if(!r.ok||d.confirmed!==true)throw Error(d.error||'Konfirmasi gagal. Silakan coba lagi.');
+   if(!['sending','queued','failed','unknown','unconfigured','limited'].includes(d.notification))throw Error('Status konfirmasi tidak dapat dipastikan.');
+   setConfirmation(d.notification);
+  }catch(err){setError(err instanceof Error?err.message:'Konfirmasi gagal. Silakan coba lagi.')}
   finally{inFlight.current=false;setBusy(false)}
  }
  return <section className={'donation-section '+(home?'donation-home':'donation-page-section')} aria-labelledby={home?'donation-home-heading':'donation-page-heading'}>
@@ -71,11 +85,12 @@ export default function DonationCards({home=false}:{home?:boolean}){
     </form>:<div className="donation-modal-body donation-payment">
      {paymentSettings&&receipt?<><div className="donation-notice"><strong>Referensi {receipt.reference}</strong><br/>Simpan referensi ini untuk konfirmasi pembayaran.</div><div className="donation-total"><span>Nominal yang harus dibayar</span><strong>{rupiah(donor.amount)}</strong></div>
       <div className="donation-qris"><div><QrCode size={20}/> QRIS resmi yayasan</div>{qrisFailed?<p className="donation-error">QRIS gagal dimuat. Jangan lakukan pembayaran.</p>:<img src={receipt.qris_url} alt="QRIS resmi Yayasan Amanah Ummah" onLoad={()=>setQrisLoaded(true)} onError={()=>{setQrisFailed(true);setQrisLoaded(false)}}/>}</div>
-      <ol className="donation-instructions"><li>Pindai atau buka gambar QRIS dengan aplikasi pembayaran Anda.</li><li>Pastikan penerima adalah yayasan, lalu masukkan nominal persis seperti di atas.</li><li>Setelah berhasil, konfirmasi ke admin melalui WhatsApp. Dana akan diverifikasi oleh admin.</li></ol>
+      <ol className="donation-instructions"><li>Pindai atau buka gambar QRIS dengan aplikasi pembayaran Anda.</li><li>Pastikan penerima adalah yayasan, lalu masukkan nominal persis seperti di atas.</li><li>Setelah berhasil, konfirmasikan pembayaran. Dana akan diverifikasi oleh admin.</li></ol>
       {qrisLoaded&&<a href={receipt.qris_url} target="_blank" rel="noopener noreferrer" className="donation-qr-link">Buka gambar QRIS <ArrowUpRight size={15}/></a>}
-      {link?<a className="donation-primary" href={link} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MessageCircle size={20}/> Konfirmasi via WhatsApp</a>:<button className="donation-primary" disabled>Konfirmasi via WhatsApp</button>}
-      <p className="donation-privacy">Periksa pesan yang sudah diisi otomatis lalu tekan Kirim di WhatsApp. Konfirmasi ini bukan bukti pembayaran terverifikasi.</p></>:<p className="donation-notice">Pembayaran QRIS sedang tidak tersedia. Jangan lakukan pembayaran.</p>}
-      <button className="donation-back" type="button" onClick={close}>Tutup</button>
+      {!confirmation?<><p style={{fontWeight:600,textAlign:'center',margin:'8px 0 0'}}>Sudah Transfer? Silahkan klik konfirmasi</p><button className="donation-primary" type="button" disabled={!qrisLoaded||qrisFailed||busy} onClick={confirmPayment}><MessageCircle size={20}/> {busy?'Mengonfirmasi…':'Konfirmasi'}</button></>:<div className="donation-notice" role="status"><strong>Konfirmasi tercatat.</strong><p>{confirmation==='queued'?'Notifikasi telah diterima antrean WhatsApp admin.':confirmation==='sending'?'Notifikasi otomatis sedang diproses.':'Notifikasi otomatis belum dapat dipastikan.'} Pembayaran masih menunggu verifikasi admin.</p>{confirmation!=='queued'&&confirmation!=='sending'&&link&&<a className="donation-primary" href={link} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MessageCircle size={20}/> Hubungi admin via WhatsApp</a>}</div>}
+      {error&&<p className="donation-error" role="alert">{error}</p>}
+      <p className="donation-privacy">Konfirmasi bukan bukti pembayaran terverifikasi.</p></>:<p className="donation-notice">Pembayaran QRIS sedang tidak tersedia. Jangan lakukan pembayaran.</p>}
+      <button className="donation-back" type="button" disabled={busy} onClick={close}>Tutup</button>
     </div>}
    </div>}
   </dialog>

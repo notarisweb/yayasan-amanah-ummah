@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Plus,QrCode,ChevronDown,Image as ImageIcon} from 'lucide-react';
 import type {SiteSettings} from '../lib/settings';
 import {donationReady,rupiah,type Campaign} from '../lib/donations';
@@ -7,11 +7,13 @@ import MediaUploader from './MediaUploader';
 
 export default function DonationSettings({values,onChange,section,savedIds,totals}:{values:SiteSettings;onChange:(v:Partial<SiteSettings>|((old:SiteSettings)=>Partial<SiteSettings>))=>void;section:'campaigns'|'payment';savedIds:string[];totals:Record<string,number>}){
  const [expanded,setExpanded]=useState('');
+ const [fonnte,setFonnte]=useState<boolean|null>(null);
+ useEffect(()=>{if(section!=='payment')return;const c=new AbortController();fetch('/api/admin/donations/notification-status',{signal:c.signal}).then(r=>r.ok?r.json():null).then(d=>{if(!c.signal.aborted)setFonnte(d?.configured??null)}).catch(()=>{});return()=>c.abort()},[section]);
  const update=(id:string,change:Partial<Campaign>)=>onChange(old=>({donation_campaigns:old.donation_campaigns.map(c=>c.id===id?{...c,...change}:c)}));
  const add=()=>{const id='program-'+crypto.randomUUID().slice(0,12);onChange(old=>({donation_campaigns:[{id,title:'',category:'Sosial',summary:'',image:'',goal:1000000,raised:0,active:true,source:''},...old.donation_campaigns]}));setExpanded(id)};
  const qr=mediaId(values.donation_qris_url);
  if(section==='payment')return <fieldset className="settings-group"><legend><QrCode size={18} style={{verticalAlign:'middle',marginRight:6}}/>Pengaturan pembayaran</legend>
-  <div className="settings-grid"><label className="wide">WhatsApp admin donasi (https://wa.me/62...)<input type="url" value={values.donation_admin_whatsapp} onChange={e=>onChange({donation_admin_whatsapp:e.target.value,donation_enabled:false})} placeholder="https://wa.me/62..."/></label>
+  <div className="settings-grid"><div className="wide"><strong>Notifikasi WhatsApp otomatis · Fonnte</strong><p className="editor-hint">{fonnte===null?"Status konfigurasi tidak tersedia.":fonnte?"Token tersedia. Status perangkat/pengiriman harus diperiksa di Fonnte.":"Belum terhubung. Tambahkan Device Token sebagai secret FONNTE_TOKEN di Cloudflare."}</p><p className="editor-hint">Notifikasi dikirim setelah donatur mengonfirmasi pembayaran, maksimal 50 percobaan per hari. Data detail tetap di dashboard.</p></div><label className="wide">WhatsApp admin donasi (https://wa.me/62...)<input type="url" value={values.donation_admin_whatsapp} onChange={e=>onChange({donation_admin_whatsapp:e.target.value,donation_enabled:false})} placeholder="https://wa.me/62..."/></label>
   <div className="wide"><strong><QrCode size={17} style={{verticalAlign:'middle'}}/> QRIS resmi yayasan</strong>
    <MediaUploader purpose="brand" preserveOriginal school={()=>null} onUploaded={r=>{if(r.url)onChange({donation_qris_url:r.url,donation_enabled:false})}}/>
    {qr&&<div style={{display:'flex',alignItems:'center',gap:12}}><img src={'/api/admin/media/'+qr} alt="QRIS yang akan dipublikasikan" style={{width:180,maxWidth:'45%',height:'auto',background:'#fff'}}/><button className="button secondary" type="button" onClick={()=>onChange({donation_qris_url:'',donation_enabled:false})}>Lepas QRIS</button></div>}
