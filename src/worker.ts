@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {schools,knowledge,foundation} from './lib/content';
 import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
-import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
+import {defaultSettings,readSettings,websiteSettingsSchema,donationCampaignSettingsSchema,donationPaymentSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {donationReady} from './lib/donations';
 import {articleDocument,type Article} from './lib/article';
 import {articlePath,articleId,archiveHref,dateIso,type EditorialItem} from './lib/editorial';
@@ -210,7 +210,32 @@ app.post('/api/admin/people/:kind',async c=>{const m=c.get('member'),kind=c.req.
  else if(kind==='students')await sql`INSERT INTO students(id,school_id,name,class_name,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;else return error(c,'Tipe tidak valid.',404);
  await audit(sql,m,kind+'.create',id);return c.json({ok:true},201)});
 app.post('/api/admin/pages',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,z.object({slug:z.enum(['home-hero','home-profile','home-cta']),title:limit(120),body:limit(1000),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Data halaman tidak valid.');const d=p.data,sql=db(c.env);await sql`INSERT INTO pages(slug,title,body,status) VALUES(${d.slug},${d.title},${d.body},${d.status}) ON CONFLICT(slug) DO UPDATE SET title=excluded.title,body=excluded.body,status=excluded.status,updated_at=now()`;await audit(sql,m,'page.save',d.slug);return c.json({ok:true})});
-app.post('/api/admin/settings',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,settingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');if(p.data.donation_enabled&&!donationReady(p.data))return error(c,'Lengkapi QRIS dan WhatsApp admin donasi sebelum aktivasi.');const media=[p.data.logo_url,p.data.hero_image_url,p.data.donation_qris_url,...p.data.donation_campaigns.map(v=>v.image)];if(!(await Promise.all([...new Set(media)].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media publik tidak valid.',403);const sql=db(c.env);await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${JSON.stringify(p.data)}::jsonb) ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=now()`;await audit(sql,m,'settings.save','foundation');return c.json({ok:true})});
+// Persist only this module's keys. JSONB merge is atomic, so changing website
+// branding, campaign records or QRIS cannot accidentally overwrite each other.
+async function saveSettingScope(sql:ReturnType<typeof db>,m:Member,patch:Partial<SiteSettings>,action:string){
+ const initial=JSON.stringify({...defaultSettings,...patch});
+ const [row]=await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${initial}::jsonb) ON CONFLICT(id) DO UPDATE SET content=site_settings.content||${JSON.stringify(patch)}::jsonb,updated_at=now() RETURNING content`;
+ await audit(sql,m,action,'foundation');return readSettings(row.content);
+}
+app.post('/api/admin/settings',async c=>{
+ const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ const p=await data(c,websiteSettingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');
+ if(!(await Promise.all([p.data.logo_url,p.data.hero_image_url].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media publik tidak valid.',403);
+ return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'settings.save')});
+});
+app.post('/api/admin/donations/campaigns',async c=>{
+ const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ const p=await data(c,donationCampaignSettingsSchema);if(!p.success)return error(c,'Periksa data program donasi.');
+ if(!(await Promise.all([...new Set(p.data.donation_campaigns.map(v=>v.image))].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media program tidak valid.',403);
+ return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'donations.campaigns.save')});
+});
+app.post('/api/admin/donations/payment',async c=>{
+ const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ const p=await data(c,donationPaymentSettingsSchema);if(!p.success)return error(c,'Periksa pengaturan QRIS dan WhatsApp.');
+ if(p.data.donation_enabled&&!donationReady(p.data))return error(c,'Lengkapi QRIS dan WhatsApp admin donasi sebelum aktivasi.');
+ if(!await mediaReferenceAllowed(c.env,p.data.donation_qris_url,'brand',null))return error(c,'Media QRIS tidak valid.',403);
+ return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'donations.payment.save')});
+});
 app.get('/api/admin/posts/:id/preview',async c=>{
  const id=articleId(c.req.param('id')||''),m=c.get('member');if(!id)return error(c,'Berita tidak ditemukan.',404);
  const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;

@@ -69,3 +69,10 @@ test('Leave request schemas reject invalid dates, injected actor fields and empt
  assert.equal(leaveReview.safeParse(review).success,false);
  assert.equal(leaveReview.safeParse({...review,note:'Contoh alasan'}).success,true);
 });
+
+test('dedicated donation writes require authenticated admin and same origin',async()=>{
+ for(const route of ['/api/admin/donations/campaigns','/api/admin/donations/payment']){
+  assert.equal((await req(route,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
+  assert.equal((await req(route,{method:'POST',headers:{Origin:'https://unrelated.test','Content-Type':'application/json'},body:'{}'})).status,403);
+ }
+});

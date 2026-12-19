@@ -12,3 +12,21 @@ test('only approved official internally hosted QRIS and exact WhatsApp link enab
 test('confirmation builds correctly encoded user-initiated message with exact amount and approved recipient',()=>{const result=confirmationUrl(official,sourceCampaigns[0],donor);assert.ok(result);const u=new URL(result);assert.equal(u.hostname,'wa.me');assert.equal(u.pathname,'/6281234567890');const message=u.searchParams.get('text');assert.match(message,/Peduli Yatim/);assert.match(message,/Nama Uji/);assert.match(message,/\+6281234567890/);assert.match(message,/Rp25\.000/);assert.match(message,/Mohon verifikasi/);assert.equal(confirmationUrl(official,sourceCampaigns[2],donor),null);assert.equal(confirmationUrl(defaultSettings,sourceCampaigns[0],donor),null)});
 test('donation form rejects invalid numbers and control characters',()=>{for(const data of [{...donor,amount:-1},{...donor,amount:1000.5},{...donor,amount:1},{...donor,phone:'abc'},{...donor,name:'abc\nadmin'}])assert.equal(donorSchema.safeParse(data).success,false);assert.equal(normalizeDonorPhone('+62 857-0070-0135'),'6285700700135')});
 test('invalid PNG signature rejected',()=>{assert.equal(isImageBytes(new Uint8Array(50),'image/png'),false)});
+
+test('website changes cannot overwrite donation settings; each donation write is independently validated',async()=>{
+ const {websiteSettingsSchema,donationCampaignSettingsSchema,donationPaymentSettingsSchema}=await import('../src/lib/settings.ts');
+ const existing={...defaultSettings,...official};
+ const general=websiteSettingsSchema.parse({...existing,brand_name:'Nama Baru',donation_enabled:false,donation_campaigns:[]});
+ assert.equal('donation_enabled' in general,false);assert.equal('donation_campaigns' in general,false);
+ assert.equal(donationReady({...existing,...general}),true);
+ const newProgram={...sourceCampaigns[0],id:'program-baru',title:'Program Baru'};
+ const campaigns=donationCampaignSettingsSchema.parse({donation_campaigns:[newProgram,...sourceCampaigns]});
+ assert.equal(campaigns.donation_campaigns.length,4);assert.equal(campaigns.donation_campaigns[0].id,'program-baru');
+ assert.equal(donationCampaignSettingsSchema.safeParse({}).success,false);
+ assert.equal(donationCampaignSettingsSchema.safeParse({...campaigns,donation_enabled:false}).success,false);
+ assert.equal(donationCampaignSettingsSchema.safeParse({donation_campaigns:[newProgram,newProgram]}).success,false);
+ assert.equal(donationPaymentSettingsSchema.safeParse(official).success,true);
+ assert.equal(donationPaymentSettingsSchema.safeParse({}).success,false);
+ assert.equal(donationPaymentSettingsSchema.safeParse({...official,donation_campaigns:[]}).success,false);
+ assert.deepEqual({...existing,...campaigns}.donation_qris_url,official.donation_qris_url);
+});

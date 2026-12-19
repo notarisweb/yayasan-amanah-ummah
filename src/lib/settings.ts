@@ -26,6 +26,10 @@ export const settingsSchema=z.object({
  hero_caption_label:z.string().trim().max(80),
  hero_caption:z.string().trim().max(140),
 });
+// Separate write scopes: one dashboard module cannot overwrite another's data.
+export const websiteSettingsSchema=settingsSchema.omit({donation_enabled:true,donation_qris_url:true,donation_admin_whatsapp:true,donation_campaigns:true});
+export const donationCampaignSettingsSchema=z.object({donation_campaigns:campaignsSchema}).strict();
+export const donationPaymentSettingsSchema=z.object({donation_enabled:z.boolean(),donation_qris_url:qrisImage,donation_admin_whatsapp:donationWhatsApp}).strict();
 export const postImageSchema=imageUrl.optional();
 export type SiteSettings=z.infer<typeof settingsSchema>;
 export const defaultSettings:SiteSettings={
