@@ -1,9 +1,13 @@
 import {IMAGE_MAX,PDF_MAX,isDocument,isProfile,type MediaPurpose} from './mediaProtocol';
-type UploadOptions={purpose:MediaPurpose;school_id:string|null;target_id?:string|null};
+type UploadOptions={purpose:MediaPurpose;school_id:string|null;target_id?:string|null;preserveOriginal?:boolean};
 async function encodeCanvas(canvas:HTMLCanvasElement,mime:string,quality:number):Promise<Blob>{
  return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Kompresi foto tidak didukung.')),mime,quality));
 }
-export async function prepareMedia(file:File,purpose:MediaPurpose){
+export async function prepareMedia(file:File,purpose:MediaPurpose,preserveOriginal=false){
+ if(preserveOriginal){
+  if(purpose!=='brand'||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size<16||file.size>IMAGE_MAX)throw Error('Gunakan gambar QRIS asli PNG/JPG/WebP maksimal 320 KiB.');
+  return {body:file,mime:file.type,encoding:'identity',originalBytes:file.size};
+ }
  if(isDocument(purpose)){
   if(file.size>PDF_MAX||file.size<12||file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf'))throw Error('Gunakan dokumen PDF maksimal 3 MiB.');
   let body:Blob=file,encoding='identity';
@@ -35,7 +39,7 @@ export async function prepareMedia(file:File,purpose:MediaPurpose){
  }finally{image.close();}
 }
 export async function uploadMedia(file:File,options:UploadOptions){
- const prepared=await prepareMedia(file,options.purpose);
+ const prepared=await prepareMedia(file,options.purpose,options.preserveOriginal);
  const params=new URLSearchParams({purpose:options.purpose,school_id:options.school_id||'',target_id:options.target_id||'',encoding:prepared.encoding,original_bytes:String(prepared.originalBytes),confirmed:'yes'});
  const r=await fetch('/api/admin/media/upload?'+params,{method:'POST',headers:{'Content-Type':prepared.mime,'X-Media-Filename':encodeURIComponent(file.name.replace(/[\x00-\x1f\x7f]/g,'_').slice(0,120)||'media')},body:prepared.body});
  const d=await r.json().catch(()=>({error:'Server belum merespons.'}));

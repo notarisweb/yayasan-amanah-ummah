@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {foundation,news} from './content';
+import {campaignsSchema,sourceCampaigns,qrisImage,donationWhatsApp} from './donations';
 const publicHttps=z.string().trim().max(1000).refine(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}},'Gunakan URL HTTPS yang valid.');
 const whatsappUrl=z.string().trim().regex(/^https:\/\/wa\.me\/[1-9][0-9]{7,14}$/);
 const internalImage=z.string().regex(/^\/api\/public\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
@@ -15,6 +16,10 @@ export const settingsSchema=z.object({
  whatsapp:whatsappUrl,
  humas_whatsapp:whatsappUrl.default('https://wa.me/6285700700135'),
  donate:publicHttps,
+ donation_enabled:z.boolean().default(false),
+ donation_qris_url:qrisImage.default(''),
+ donation_admin_whatsapp:donationWhatsApp.default(''),
+ donation_campaigns:campaignsSchema.default(sourceCampaigns),
  logo_url:imageUrl,
  hero_image_url:z.union([publicHttps,internalImage]),
  hero_image_alt:z.string().trim().min(2).max(220),
@@ -34,6 +39,10 @@ export const defaultSettings:SiteSettings={
  whatsapp:foundation.whatsapp,
  humas_whatsapp:'https://wa.me/6285700700135',
  donate:foundation.donate,
+ donation_enabled:false,
+ donation_qris_url:'',
+ donation_admin_whatsapp:'',
+ donation_campaigns:sourceCampaigns,
  logo_url:'',
  hero_image_url:news[0].image,
  hero_image_alt:'Dokumentasi kegiatan pendidik Yayasan Amanah Ummah dari situs resmi',

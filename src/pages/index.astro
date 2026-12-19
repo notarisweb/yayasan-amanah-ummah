@@ -4,6 +4,7 @@ import PublicNav from '../components/PublicNav.astro';
 import Footer from '../components/Footer.astro';
 import Directory from '../components/Directory';
 import Chat from '../components/Chat';
+import DonationCards from '../components/DonationCards';
 import EditableCopy from '../components/EditableCopy';
 import {HeroMedia,DonateButton} from '../components/PublicChrome';
 import {foundation,pillars,schools} from '../lib/content';
@@ -20,6 +21,7 @@ const editorial='<!--editorial-start-->'+String(await homeEditorial([]))+'<!--ed
  <a href="#sekolah"><BookOpen size={26}/><div><strong>Unit sekolah</strong><small>Temukan jaringan pendidikan</small></div><ArrowUpRight size={18}/></a>
  <a href="#program"><HeartHandshake size={26}/><div><strong>Program yayasan</strong><small>Pendidikan dan pengabdian</small></div><ArrowUpRight size={18}/></a>
 </section>
+<div class="wrap"><DonationCards home client:load/></div>
 <section class="section wrap profile-editorial" id="profil"><div class="profile-media"><HeroMedia client:load/></div><div class="profile-copy"><span class="section-kicker">Tentang Amanah Ummah</span><EditableCopy client:load slug="home-hero" initial={{title:"Menebar manfaat. Membangun masa depan.",body:"Bergerak bersama membangun generasi berilmu, berakhlak, dan peduli — dari Surakarta untuk umat."}}/><div class="profile-description"><EditableCopy client:load slug="home-profile" initial={{title:"Amanah yang tumbuh menjadi manfaat.",body:foundation.description}}/></div><a class="editorial-read" href="#program">Jelajahi program <ArrowUpRight size={17}/></a></div></section>
 <section class="section soft" id="program"><div class="wrap"><div class="section-head"><div><span class="section-kicker">Pengabdian kami</span><h2>Program yayasan</h2></div></div><div class="pillar-grid">{pillars.map((p,i)=>{const Icon=icons[i];return <a class="pillar" href={p.url}><span class="pillar-icon"><Icon size={28}/></span><h3>{p.title}</h3><p>{p.description}</p><div class="pillar-bottom">Pelajari program <ArrowUpRight size={17}/></div></a>})}</div></div></section>
 <section class="section wrap" id="sekolah"><div class="section-head"><div><span class="section-kicker">Jaringan pendidikan</span><h2>Unit sekolah</h2></div><p>Temukan informasi dan penerimaan siswa dari sekolah-sekolah dalam yayasan.</p></div><Directory client:load initial={schools}/></section>

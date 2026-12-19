@@ -44,7 +44,7 @@ export function registerMediaStorage(app:App,rate:(c:any,scope:string,max:number
   const bucket=isPublicMedia(d.purpose)?c.env.MEDIA_PUBLIC:c.env.MEDIA_PRIVATE;if(!bucket)return err(c,'Penyimpanan media belum tersedia.',503);
   if(!await rate(c,'media-upload:'+m.userId,30,3600))return err(c,'Batas unggahan sementara tercapai.',429);
   const mime=c.req.header('content-type')?.toLowerCase()||'';
-  if(isDocument(d.purpose)?mime!=='application/pdf':!['image/jpeg','image/webp'].includes(mime))return err(c,'Gunakan foto JPG/WebP atau dokumen PDF sesuai kategori.');
+  if(isDocument(d.purpose)?mime!=='application/pdf':!['image/jpeg','image/webp',...(d.purpose==='brand'?['image/png']:[])].includes(mime))return err(c,'Gunakan foto atau dokumen PDF sesuai kategori.');
   let bytes:Uint8Array;
   try{
    if(!c.req.raw.body)return err(c,'Berkas kosong.');
@@ -72,7 +72,7 @@ export function registerMediaStorage(app:App,rate:(c:any,scope:string,max:number
  app.get('/api/public/media/:id',async c=>{
   const id=z.uuid().safeParse(c.req.param('id'));if(!id.success||!c.env.DATABASE_URL)return err(c,'Media tidak ditemukan.',404);
   const path=mediaPath(id.data);
-  const [row]=await db(c.env)`SELECT a.* FROM media_assets a WHERE a.id=${id.data}::uuid AND a.status='ready' AND ((a.purpose='news' AND EXISTS(SELECT 1 FROM posts p WHERE p.status='published' AND p.image_url=${path} AND p.school_id IS NOT DISTINCT FROM a.school_id)) OR (a.purpose='brand' AND a.school_id IS NULL AND EXISTS(SELECT 1 FROM site_settings s WHERE s.id='foundation' AND (s.content->>'logo_url'=${path} OR s.content->>'hero_image_url'=${path}))))`;
+  const [row]=await db(c.env)`SELECT a.* FROM media_assets a WHERE a.id=${id.data}::uuid AND a.status='ready' AND ((a.purpose='news' AND EXISTS(SELECT 1 FROM posts p WHERE p.status='published' AND p.image_url=${path} AND p.school_id IS NOT DISTINCT FROM a.school_id)) OR (a.purpose='brand' AND a.school_id IS NULL AND EXISTS(SELECT 1 FROM site_settings s WHERE s.id='foundation' AND (s.content->>'logo_url'=${path} OR s.content->>'hero_image_url'=${path} OR (s.content->>'donation_qris_url'=${path} AND s.content->>'donation_enabled'='true') OR EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.content->'donation_campaigns')='array' THEN s.content->'donation_campaigns' ELSE '[]'::jsonb END) item WHERE item->>'image'=${path})))))`;
   if(!row)return err(c,'Media tidak ditemukan.',404);
   return serve(c.env,row as Asset,true);
  });

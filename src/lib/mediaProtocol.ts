@@ -7,6 +7,11 @@ export const isDocument=(p:MediaPurpose)=>p==='document'||p==='ppdb_document';
 export const isProfile=(p:MediaPurpose)=>p==='student_photo'||p==='employee_photo';
 export function isImageBytes(bytes:Uint8Array,mime:string){
  if(bytes.length<16||bytes.length>IMAGE_MAX)return false;
+ if(mime==='image/png'){
+  if(bytes.length<45||!bytes.slice(0,8).every((v,i)=>v===[137,80,78,71,13,10,26,10][i]))return false;
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),tag=(i:number)=>String.fromCharCode(...bytes.slice(i,i+4));
+  const w=v.getUint32(16),h=v.getUint32(20);return v.getUint32(8)===13&&tag(12)==='IHDR'&&w>0&&h>0&&w*h<=40_000_000&&v.getUint32(bytes.length-12)===0&&tag(bytes.length-8)==='IEND';
+ }
  if(mime==='image/jpeg')return bytes[0]===255&&bytes[1]===216&&bytes[2]===255&&bytes.at(-2)===255&&bytes.at(-1)===217;
  if(mime==='image/webp'){
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),ascii=(i:number)=>String.fromCharCode(...bytes.slice(i,i+4));
