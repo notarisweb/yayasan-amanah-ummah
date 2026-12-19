@@ -7,6 +7,8 @@ import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,websiteSettingsSchema,donationCampaignSettingsSchema,donationPaymentSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {donationReady} from './lib/donations';
+import {registerDonationLedger,publicDonationSettings} from './lib/donationLedger';
+import {allowedCampaignChange} from './lib/donationLedgerSchema';
 import {articleDocument,type Article} from './lib/article';
 import {articlePath,articleId,archiveHref,dateIso,type EditorialItem} from './lib/editorial';
 import {archiveDocument,homeEditorial} from './lib/newsViews';
@@ -35,13 +37,13 @@ app.use('/api/*',async(c,next)=>{if(c.req.method!=='GET'&&c.req.method!=='HEAD')
  const origin=c.req.header('Origin');if(origin&&origin!==new URL(c.req.url).origin)return error(c,'Origin tidak diizinkan',403);
  if(Number(c.req.header('content-length')||0)>requestSize(c.req.path))return error(c,'Permintaan terlalu besar',413);
  }await next();if(!c.res.headers.has('Cache-Control'))c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
-const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:30000;
+const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:path==='/api/admin/donations/campaigns'?200000:30000;
 app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
-app.get('/api/public/settings',async c=>c.json({settings:await getSettings(c.env)}));
+app.get('/api/public/settings',async c=>c.json({settings:await publicDonationSettings(c.env,await getSettings(c.env))}));
 // Public editorial routes use only published content; legacy UUID article URLs redirect to the canonical slug.
 async function latestPosts(e:Env,limit=12):Promise<EditorialItem[]>{
  if(!e.DATABASE_URL)return [];
@@ -227,7 +229,15 @@ app.post('/api/admin/donations/campaigns',async c=>{
  const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
  const p=await data(c,donationCampaignSettingsSchema);if(!p.success)return error(c,'Periksa data program donasi.');
  if(!(await Promise.all([...new Set(p.data.donation_campaigns.map(v=>v.image))].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media program tidak valid.',403);
- return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'donations.campaigns.save')});
+ const sql=db(c.env),[current]=await sql`SELECT content FROM site_settings WHERE id='foundation'`;
+ const old=readSettings(current?.content);if(!allowedCampaignChange(old.donation_campaigns,p.data.donation_campaigns))return error(c,'Program yang sudah disimpan hanya dapat ditutup. Saldo awal tidak dapat diubah.',409);
+ const patch=JSON.stringify(p.data),initial=JSON.stringify({...defaultSettings,...p.data});
+ const previous=JSON.stringify(current?.content?.donation_campaigns??null);
+ const [row]=await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${initial}::jsonb)
+ ON CONFLICT(id) DO UPDATE SET content=site_settings.content||${patch}::jsonb,updated_at=now()
+ WHERE coalesce(site_settings.content->'donation_campaigns','null'::jsonb)=${previous}::jsonb RETURNING content`;
+ if(!row)return error(c,'Program telah diubah admin lain. Muat ulang dashboard.',409);
+ await audit(sql,m,'donations.campaigns.save','foundation');return c.json({ok:true,settings:readSettings(row.content)});
 });
 app.post('/api/admin/donations/payment',async c=>{
  const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
@@ -236,6 +246,7 @@ app.post('/api/admin/donations/payment',async c=>{
  if(!await mediaReferenceAllowed(c.env,p.data.donation_qris_url,'brand',null))return error(c,'Media QRIS tidak valid.',403);
  return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'donations.payment.save')});
 });
+registerDonationLedger(app,getSettings,rate);
 app.get('/api/admin/posts/:id/preview',async c=>{
  const id=articleId(c.req.param('id')||''),m=c.get('member');if(!id)return error(c,'Berita tidak ditemukan.',404);
  const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;

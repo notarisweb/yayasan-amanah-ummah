@@ -111,3 +111,18 @@
 .donation-admin-program-name small{color:#75848a;font-size:12px;font-weight:500}
 .donation-admin-chevron{flex-shrink:0;transition:transform .2s;color:#73877e}.donation-admin-chevron.open{transform:rotate(180deg)}
 @media(max-width:680px){.donation-admin-stats{grid-template-columns:1fr}.donation-admin .donation-admin-stat{min-height:0}.donation-admin-thumb{width:42px;height:42px}.donation-admin-program{gap:8px}.donation-admin-switch button{padding:9px}}
+
+.donation-admin-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ledger-section{display:grid;gap:15px;min-width:0}
+.ledger-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#f3f7f5;padding:14px;border:1px solid #e3ebe6;border-radius:12px}
+.ledger-filters label{display:grid;gap:5px;flex:1 1 130px;min-width:0;font-size:12px}
+.ledger-filters select,.ledger-filters input{width:100%;min-width:0;padding:9px;font-size:13px}
+.ledger-search{display:flex;gap:8px;align-items:center}.ledger-search .search{flex:1;max-width:440px}
+.ledger-secondary{display:block;font-size:11px;line-height:1.5;color:#75848a;margin-top:4px}
+.ledger-status{display:inline-flex;font-size:11px;font-weight:650;border-radius:6px;padding:5px 8px;white-space:nowrap}
+.ledger-status.pending{background:#fff2d9;color:#946812}.ledger-status.verified{background:#e6f4eb;color:#287957}.ledger-status.rejected{background:#fbe8e8;color:#9f3c3c}.ledger-status.voided{background:#eef0f4;color:#656b7b}
+.ledger-pagination{display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:12px;color:#5d6b70}
+.ledger-modal{width:min(600px,100%);max-height:90dvh;overflow:auto}.ledger-detail{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:17px 0}.ledger-detail>div{display:grid;gap:4px;padding:11px;background:#f5f8f6;border-radius:8px;overflow-wrap:anywhere}.ledger-detail small{color:#75848a;font-size:11px}.ledger-detail strong{font-size:13px;font-weight:600}.ledger-modal .notice{margin-top:12px}
+.ledger-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.ledger-kpis>div{display:grid;gap:7px;padding:17px;border:1px solid #e2eae5;border-radius:12px;background:linear-gradient(145deg,#fff,#f2f7f4)}.ledger-kpis>div:nth-child(2){background:linear-gradient(145deg,#fff,#faf6e9)}.ledger-kpis strong{font-size:23px;color:#3b5454;overflow-wrap:anywhere}.ledger-kpis span,.ledger-kpis small{font-size:12px;color:#68777c}
+@media(max-width:1000px){.donation-admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.donation-admin-stats,.ledger-kpis{grid-template-columns:1fr}.ledger-detail{grid-template-columns:1fr}.ledger-filters label{flex-basis:130px}}
