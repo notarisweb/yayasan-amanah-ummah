@@ -38,6 +38,6 @@ jobs:
       - run: npm run check && npm test && npm run build
       - name: Exercise additive schema and synthetic SQL tests
         run: |
-          for f in db/00[1-8]_*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
+          for f in db/00[1-9]_*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
           psql -v ON_ERROR_STOP=1 -f db/test_staff_biometrics.sql
           psql -v ON_ERROR_STOP=1 -f db/test_media_storage.sql

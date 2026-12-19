@@ -4,20 +4,24 @@ import PublicNav from '../components/PublicNav.astro';
 import Footer from '../components/Footer.astro';
 import Directory from '../components/Directory';
 import Chat from '../components/Chat';
-import PublishedContent from '../components/PublishedContent';
 import EditableCopy from '../components/EditableCopy';
 import {HeroMedia,DonateButton} from '../components/PublicChrome';
-import {foundation,pillars,news,schools} from '../lib/content';
-import {GraduationCap,BookOpen,HeartHandshake,Sprout,ArrowUpRight,MapPin} from 'lucide-react';
+import {foundation,pillars,schools} from '../lib/content';
+import {homeEditorial} from '../lib/newsViews';
+import {GraduationCap,BookOpen,HeartHandshake,Sprout,ArrowUpRight} from 'lucide-react';
 const icons=[GraduationCap,BookOpen,HeartHandshake,Sprout];
+const editorial='<!--editorial-start-->'+String(await homeEditorial([]))+'<!--editorial-end-->';
 ---
 <Base><PublicNav/>
-<main>
-<section class="hero"><div class="wrap hero-grid"><div class="hero-copy"><span class="eyebrow light"><i></i> Pendidikan · Dakwah · Kemanusiaan · Ekonomi</span><EditableCopy client:load slug="home-hero" hero={true} initial={{title:"Menebar manfaat. Membangun masa depan.",body:"Bergerak bersama membangun generasi berilmu, berakhlak, dan peduli — dari Surakarta untuk umat."}}/><div class="hero-actions"><a href="#sekolah" class="button gold">Jelajahi sekolah <ArrowUpRight size={18}/></a><a href="#profil" class="button pale">Kenali yayasan</a></div></div><HeroMedia client:load/></div></section>
-<div class="wrap impact"><div><strong>{schools.length}</strong><small>Unit tercantum di situs resmi</small></div><div><strong>4</strong><small>Pilar pengabdian</small></div><div><MapPin size={29}/><small>Berpusat di Surakarta</small></div><a href="/ppdb/" class="impact-cta">Informasi penerimaan siswa <ArrowUpRight size={20}/></a></div>
-<section class="section wrap about" id="profil"><div><span class="eyebrow"><i></i> Tentang kami</span><EditableCopy client:load slug="home-profile" initial={{title:"Amanah yang tumbuh menjadi manfaat.",body:foundation.description}}/></div><div><p>Melalui kerja sama dan program yang berkelanjutan, kami mendukung generasi mandiri, berkarakter, serta masyarakat yang saling peduli.</p><a class="text-link" href="https://yayasanamanahummah.id/profil/">Profil yayasan <ArrowUpRight size={17}/></a></div></section>
-<section class="section soft" id="program"><div class="wrap"><div class="section-head"><div><span class="eyebrow"><i></i> Pengabdian kami</span><h2>Empat pilar kebaikan</h2></div><p>Program yang bekerja bersama untuk membangun masyarakat yang lebih berdaya.</p></div><div class="pillar-grid">{pillars.map((p,i)=>{const Icon=icons[i];return <a class="pillar" href={p.url}><span class="pillar-icon"><Icon size={28}/></span><h3>{p.title}</h3><p>{p.description}</p><div class="pillar-bottom">Pelajari program <ArrowUpRight size={17}/></div></a>})}</div></div></section>
-<section class="section wrap" id="sekolah"><div class="section-head"><div><span class="eyebrow"><i></i> Jaringan pendidikan</span><h2>Temukan sekolah pilihan.</h2></div><p>Kenali unit pendidikan dalam jaringan Amanah Ummah dan akses informasi penerimaan siswa.</p></div><Directory client:load initial={schools}/></section>
-<section class="section soft" id="berita"><div class="wrap"><div class="section-head"><div><span class="eyebrow"><i></i> Kabar yayasan</span><h2>Ruang berbagi inspirasi.</h2></div><a class="text-link" href="https://yayasanamanahummah.id/">Situs berita resmi <ArrowUpRight size={17}/></a></div><PublishedContent client:load initial={news}/></div></section>
-<section class="section wrap"><div class="cta"><div><span class="eyebrow light"><i></i> Mari berkontribusi</span><EditableCopy client:load slug="home-cta" initial={{title:"Kebaikan dimulai dari langkah kecil.",body:"Kenali program, dukung pendidikan, dan hadirkan manfaat bersama."}}/></div><DonateButton client:load/></div></section>
+<main class="editorial-home">
+<section class="wrap editorial-top" id="berita"><div id="editorial-feed" set:html={editorial}/></section>
+<section class="wrap service-strip" aria-label="Layanan yayasan">
+ <a href="/ppdb/"><GraduationCap size={26}/><div><strong>PPDB Online</strong><small>Informasi penerimaan siswa</small></div><ArrowUpRight size={18}/></a>
+ <a href="#sekolah"><BookOpen size={26}/><div><strong>Unit sekolah</strong><small>Temukan jaringan pendidikan</small></div><ArrowUpRight size={18}/></a>
+ <a href="#program"><HeartHandshake size={26}/><div><strong>Program yayasan</strong><small>Pendidikan dan pengabdian</small></div><ArrowUpRight size={18}/></a>
+</section>
+<section class="section wrap profile-editorial" id="profil"><div class="profile-media"><HeroMedia client:load/></div><div class="profile-copy"><span class="section-kicker">Tentang Amanah Ummah</span><EditableCopy client:load slug="home-hero" initial={{title:"Menebar manfaat. Membangun masa depan.",body:"Bergerak bersama membangun generasi berilmu, berakhlak, dan peduli — dari Surakarta untuk umat."}}/><div class="profile-description"><EditableCopy client:load slug="home-profile" initial={{title:"Amanah yang tumbuh menjadi manfaat.",body:foundation.description}}/></div><a class="editorial-read" href="#program">Jelajahi program <ArrowUpRight size={17}/></a></div></section>
+<section class="section soft" id="program"><div class="wrap"><div class="section-head"><div><span class="section-kicker">Pengabdian kami</span><h2>Program yayasan</h2></div></div><div class="pillar-grid">{pillars.map((p,i)=>{const Icon=icons[i];return <a class="pillar" href={p.url}><span class="pillar-icon"><Icon size={28}/></span><h3>{p.title}</h3><p>{p.description}</p><div class="pillar-bottom">Pelajari program <ArrowUpRight size={17}/></div></a>})}</div></div></section>
+<section class="section wrap" id="sekolah"><div class="section-head"><div><span class="section-kicker">Jaringan pendidikan</span><h2>Unit sekolah</h2></div><p>Temukan informasi dan penerimaan siswa dari sekolah-sekolah dalam yayasan.</p></div><Directory client:load initial={schools}/></section>
+<section class="section wrap contribution"><div class="cta"><div><span class="eyebrow light">Mari berkontribusi</span><EditableCopy client:load slug="home-cta" initial={{title:"Kebaikan dimulai dari langkah kecil.",body:"Kenali program, dukung pendidikan, dan hadirkan manfaat bersama."}}/></div><DonateButton client:load/></div></section>
 </main><Footer/><Chat client:idle/></Base>

@@ -7,6 +7,9 @@ import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,settingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
+import {articlePath,articleId,archiveHref,dateIso,type EditorialItem} from './lib/editorial';
+import {archiveDocument,homeEditorial} from './lib/newsViews';
+import {news} from './lib/content';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
 import {registerMediaStorage,mediaReferenceAllowed,type MediaBucket} from './lib/mediaStorage';
@@ -38,15 +41,54 @@ app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
 app.get('/api/public/settings',async c=>c.json({settings:await getSettings(c.env)}));
-app.get('/api/public/posts',async c=>{if(!c.env.DATABASE_URL)return c.json({posts:[]});return c.json({posts:await db(c.env)`SELECT id,title,category,summary,image_url,image_alt,created_at FROM posts WHERE status='published' ORDER BY created_at DESC LIMIT 30`})});
-async function getPublishedPost(e:Env,id:string){if(!e.DATABASE_URL||!z.uuid().safeParse(id).success)return null;const rows=await db(e)`SELECT id,title,category,summary,body,image_url,image_alt,created_at FROM posts WHERE id=${id}::uuid AND status='published'`;return (rows[0] as Article|undefined)||null}
-app.get('/api/public/posts/:id',async c=>{const post=await getPublishedPost(c.env,c.req.param('id')||'');return post?c.json({post}):error(c,'Berita tidak ditemukan.',404)});
+// Public editorial routes use only published content; legacy UUID article URLs redirect to the canonical slug.
+async function latestPosts(e:Env,limit=12):Promise<EditorialItem[]>{
+ if(!e.DATABASE_URL)return [];
+ return await db(e)`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT ${limit}` as EditorialItem[];
+}
+app.get('/api/public/posts',async c=>c.json({posts:await latestPosts(c.env,30)}));
+async function getPublishedPost(e:Env,id:string){if(!e.DATABASE_URL||!z.uuid().safeParse(id).success)return null;const rows=await db(e)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND p.status='published'`;return (rows[0] as Article|undefined)||null}
+app.get('/api/public/posts/:id',async c=>{const post=await getPublishedPost(c.env,articleId(c.req.param('id')||'')||'');return post?c.json({post}):error(c,'Berita tidak ditemukan.',404)});
+app.get('/',async c=>{
+ const res=await c.env.ASSETS.fetch(c.req.raw);if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return res;
+ // A short-lived browser cache and edge cache for anonymous HTML keep repeated reads light.
+ let text=await res.text();const origin=new URL(c.req.url).origin;
+ try{const items=await latestPosts(c.env);const editorial=String(await homeEditorial(items));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
+ catch{/* Static official-source news stays available if Neon is temporarily asleep. */}
+ text=text.replace('<!--canonical-home-->','<link rel="canonical" href="'+origin+'/">');
+ const headers=new Headers(res.headers);headers.delete('content-length');headers.delete('content-encoding');headers.delete('etag');headers.set('Cache-Control','public, max-age=60');headers.set('X-Content-Type-Options','nosniff');
+ return new Response(text,{status:res.status,headers});
+});
+app.on('GET',['/berita','/berita/'],async c=>{
+ if(new URL(c.req.url).pathname==='/berita')return c.redirect('/berita/'+new URL(c.req.url).search,301);
+ const q=(c.req.query('q')||'').trim().slice(0,100),category=(c.req.query('kategori')||'').trim().slice(0,60);
+ const rawPage=Number(c.req.query('halaman')||'1'),page=Number.isSafeInteger(rawPage)?Math.max(1,Math.min(100,rawPage)):1,offset=(page-1)*12;
+ let items:EditorialItem[]=[],categories:string[]=[];
+ if(c.env.DATABASE_URL){
+  const sql=db(c.env),[rows,cats]=await Promise.all([
+    sql`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' AND (${category}='' OR lower(p.category)=lower(${category})) AND (${q}='' OR strpos(lower(p.title||' '||p.summary||' '||p.category),lower(${q}))>0) ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT 13 OFFSET ${offset}`,
+    sql`SELECT category FROM posts WHERE status='published' GROUP BY category ORDER BY category LIMIT 30`
+  ]);items=rows as EditorialItem[];categories=cats.map(r=>String(r.category));
+ }
+ if(!items.length&&page===1){items=news.filter(p=>(!category||p.category.toLowerCase()===category.toLowerCase())&&(!q||[p.title,p.summary,p.category].join(' ').toLowerCase().includes(q.toLowerCase())));}
+ const site=await getSettings(c.env),canonical=new URL(archiveHref(q,category,page),c.req.url).href;c.header('Cache-Control','public, max-age=60');return c.html(archiveDocument(site,items.slice(0,12),q,category,page,items.length>12&&page<100,canonical,categories));
+});
 app.on('GET',['/berita/:id','/berita/:id/'],async c=>{
- const post=await getPublishedPost(c.env,c.req.param('id')||'');
- if(!post)return c.html('<!doctype html><html lang="id"><title>Berita tidak ditemukan</title><link rel="stylesheet" href="/article.css"><main class="wrap article"><h1>Berita tidak ditemukan.</h1><a href="/#berita">Kembali ke berita yayasan</a></main></html>',404);
- const site=await getSettings(c.env);const canonical=new URL('/berita/'+post.id+'/',c.req.url).href;
- c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','no-referrer');
- return c.html(articleDocument(post,site,canonical));
+ const post=await getPublishedPost(c.env,articleId(c.req.param('id')||'')||'');
+ if(!post)return c.html('<!doctype html><html lang="id"><title>Berita tidak ditemukan</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/article.css"><main class="wrap article"><h1>Berita tidak ditemukan.</h1><a href="/berita/">Kembali ke berita yayasan</a></main></html>',404);
+ const path=articlePath(post);if(new URL(c.req.url).pathname!==path)return c.redirect(path,301);
+ const [site,related]=await Promise.all([getSettings(c.env),latestPosts(c.env,7)]);const canonical=new URL(path,c.req.url).href;
+ c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');c.header('Cache-Control','public, max-age=60');
+ c.header('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; script-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
+ return c.html(articleDocument(post,site,canonical,related.filter(p=>p.id!==post.id).slice(0,5)));
+});
+app.get('/robots.txt',c=>{const origin=new URL(c.req.url).origin;return c.text('User-agent: *\nDisallow: /admin/\nDisallow: /activate-admin/\nDisallow: /api/admin/\nDisallow: /api/mobile/\nDisallow: /api/auth/\nSitemap: '+origin+'/sitemap.xml\n')});
+const xml=(s:string)=>s.replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[v]||v));
+app.get('/sitemap.xml',async c=>{
+ const origin=new URL(c.req.url).origin;
+ const rows=c.env.DATABASE_URL?await db(c.env)`SELECT id,title,updated_at FROM posts WHERE status='published' ORDER BY updated_at DESC LIMIT 10000`:[];
+ const entries=['/','/berita/','/ppdb/'].map(path=>'<url><loc>'+xml(origin+path)+'</loc></url>').concat(rows.map(p=>'<url><loc>'+xml(origin+articlePath({id:p.id,title:p.title}))+'</loc>'+(dateIso(p.updated_at)?'<lastmod>'+dateIso(p.updated_at)+'</lastmod>':'')+'</url>'));
+ return c.body('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries.join('')+'</urlset>',200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=300'});
 });
 app.get('/api/public/admissions',async c=>{
  if(!c.env.DATABASE_URL)return c.json({schools,cycles:[],enabled:false});
@@ -168,9 +210,17 @@ app.post('/api/admin/people/:kind',async c=>{const m=c.get('member'),kind=c.req.
  await audit(sql,m,kind+'.create',id);return c.json({ok:true},201)});
 app.post('/api/admin/pages',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,z.object({slug:z.enum(['home-hero','home-profile','home-cta']),title:limit(120),body:limit(1000),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Data halaman tidak valid.');const d=p.data,sql=db(c.env);await sql`INSERT INTO pages(slug,title,body,status) VALUES(${d.slug},${d.title},${d.body},${d.status}) ON CONFLICT(slug) DO UPDATE SET title=excluded.title,body=excluded.body,status=excluded.status,updated_at=now()`;await audit(sql,m,'page.save',d.slug);return c.json({ok:true})});
 app.post('/api/admin/settings',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);const p=await data(c,settingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');if(!await mediaReferenceAllowed(c.env,p.data.logo_url,'brand',null)||!await mediaReferenceAllowed(c.env,p.data.hero_image_url,'brand',null))return error(c,'Media logo/beranda tidak valid.',403);const sql=db(c.env);await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${JSON.stringify(p.data)}::jsonb) ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=now()`;await audit(sql,m,'settings.save','foundation');return c.json({ok:true})});
-app.post('/api/admin/posts',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),category:limit(60),summary:limit(400),body:limit(12000),image_url:postImageSchema,image_alt:z.string().trim().max(220).optional(),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Konten tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM posts WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
+app.get('/api/admin/posts/:id/preview',async c=>{
+ const id=articleId(c.req.param('id')||''),m=c.get('member');if(!id)return error(c,'Berita tidak ditemukan.',404);
+ const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;
+ if(!rows.length)return error(c,'Berita tidak ditemukan.',404);
+ const post=rows[0] as Article,site=await getSettings(c.env);c.header('Cache-Control','private, no-store');c.header('X-Robots-Tag','noindex, nofollow');
+ c.header('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; script-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
+ return c.html(articleDocument(post,site,new URL(articlePath(post),c.req.url).href,[],true));
+});
+app.post('/api/admin/posts',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),category:limit(60),summary:limit(400),body:limit(12000),image_url:postImageSchema,image_alt:z.string().trim().max(220).optional(),seo_title:z.string().trim().max(70).optional(),seo_description:z.string().trim().max(160).optional(),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Konten tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM posts WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
  if(!await mediaReferenceAllowed(c.env,d.image_url,'news',d.school_id))return error(c,'Media berita bukan untuk unit ini.',403);
- await sql`INSERT INTO posts(id,school_id,title,category,summary,body,image_url,image_alt,status) VALUES(${id},${d.school_id},${d.title},${d.category},${d.summary},${d.body},${d.image_url||null},${d.image_alt||null},${d.status}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,summary=excluded.summary,body=excluded.body,image_url=excluded.image_url,image_alt=excluded.image_alt,status=excluded.status,updated_at=now()`;await audit(sql,m,'post.save',id);if(d.status==='published')wakePush(c);return c.json({ok:true})});
+ await sql`INSERT INTO posts(id,school_id,title,category,summary,body,image_url,image_alt,status,seo_title,seo_description,published_at) VALUES(${id},${d.school_id},${d.title},${d.category},${d.summary},${d.body},${d.image_url||null},${d.image_alt||null},${d.status},${d.seo_title||null},${d.seo_description||null},CASE WHEN ${d.status}='published' THEN now() ELSE NULL END) ON CONFLICT(id) DO UPDATE SET school_id=excluded.school_id,title=excluded.title,category=excluded.category,summary=excluded.summary,body=excluded.body,image_url=excluded.image_url,image_alt=excluded.image_alt,status=excluded.status,seo_title=excluded.seo_title,seo_description=excluded.seo_description,published_at=COALESCE(posts.published_at,CASE WHEN posts.status='draft' AND excluded.status='published' THEN now() END),updated_at=now()`;await audit(sql,m,'post.save',id);if(d.status==='published')wakePush(c);return c.json({ok:true})});
 app.post('/api/admin/knowledge',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),body:limit(6000),source:url,published:z.boolean()}));if(!p.success)return error(c,'Pengetahuan tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM knowledge WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
  await sql`INSERT INTO knowledge(id,school_id,title,body,source,published) VALUES(${id},${d.school_id},${d.title},${d.body},${d.source||null},${d.published}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,source=excluded.source,published=excluded.published,updated_at=now()`;await audit(sql,m,'knowledge.save',id);return c.json({ok:true})});
 app.post('/api/admin/cycles',async c=>{const m=c.get('member'),p=await data(c,z.object({school_id:schoolId,name:limit(100),opens_on:z.iso.date(),closes_on:z.iso.date(),description:z.string().max(2000),published:z.boolean()}));if(!p.success||p.data.closes_on<p.data.opens_on)return error(c,'Tanggal atau data gelombang tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env);const rows=await sql`INSERT INTO admission_cycles(school_id,name,opens_on,closes_on,description,published) VALUES(${d.school_id},${d.name},${d.opens_on},${d.closes_on},${d.description},${d.published}) RETURNING id`;await audit(sql,m,'cycle.create',rows[0].id);return c.json({ok:true},201)});

@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
+import '../styles/admin-modern.css';
 import { foundation } from '../lib/content';
 const { title='Yayasan Amanah Ummah Surakarta',description=foundation.description,admin=false }=Astro.props;
 ---
-<!doctype html><html lang="id"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="description" content={description}/><meta name="theme-color" content="#123e34"/><title>{title}</title></head><body class={admin?'admin-body':''}><slot/></body></html>
+<!doctype html><html lang="id"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="description" content={description}/><meta name="theme-color" content="#123e34"/><title>{title}</title>{admin?<meta name="robots" content="noindex,nofollow"/>:<><link rel="stylesheet" href="/editorial.css"/><meta property="og:title" content={title}/><meta property="og:description" content={description}/><meta property="og:type" content="website"/></>}{!admin&&Astro.url.pathname==="/"&&<Fragment set:html={'<!--canonical-home-->'}/>}</head><body class={admin?'admin-body':''}><slot/></body></html>
