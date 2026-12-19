@@ -24,9 +24,9 @@ test('provider failures and ambiguous responses cannot claim delivery; no invali
  assert.equal(await sendDonationNotification('dummy',config,d,async()=>Response.json({unexpected:true})),'unknown');
  assert.equal(await sendDonationNotification('dummy','https://evil.test/123',d,async()=>{throw Error('should not call')}),'failed');
 });
-test('confirmation routes reject unconfigured environment and cross origin requests',async()=>{
+test('retired confirmation routes return Gone and reject cross-origin requests',async()=>{
  const path='https://example.test/api/public/donations/confirm';
- assert.equal((await worker.fetch(new Request(path,{method:'POST',body:'{}'}),{},{})).status,503);
+ assert.equal((await worker.fetch(new Request(path,{method:'POST',body:'{}'}),{},{})).status,410);
  assert.equal((await worker.fetch(new Request(path,{method:'POST',headers:{Origin:'https://untrusted.test'},body:'{}'}),{},{})).status,403);
- assert.equal((await worker.fetch(new Request('https://example.test/api/admin/donations/notification-status'),{},{})).status,503);
+ assert.equal((await worker.fetch(new Request('https://example.test/api/admin/donations/notification-status'),{},{})).status,410);
 });
