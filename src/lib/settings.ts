@@ -42,7 +42,7 @@ export const defaultSettings:SiteSettings={
  phone:foundation.phone,
  whatsapp:foundation.whatsapp,
  humas_whatsapp:'https://wa.me/6285700700135',
- donate:foundation.donate,
+ donate:'https://amanah-ummah-crowdfunding.nhawari71.workers.dev',
  donation_enabled:false,
  donation_qris_url:'',
  donation_admin_whatsapp:'',

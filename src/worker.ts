@@ -5,10 +5,7 @@ import {z} from 'zod';
 import {schools,knowledge,foundation} from './lib/content';
 import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
-import {defaultSettings,readSettings,websiteSettingsSchema,donationCampaignSettingsSchema,donationPaymentSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
-import {donationReady} from './lib/donations';
-import {registerDonationLedger,publicDonationSettings} from './lib/donationLedger';
-import {allowedCampaignChange} from './lib/donationLedgerSchema';
+import {defaultSettings,readSettings,websiteSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
 import {articlePath,articleId,archiveHref,dateIso,type EditorialItem} from './lib/editorial';
 import {archiveDocument,homeEditorial} from './lib/newsViews';
@@ -24,7 +21,8 @@ import {registerQrAttendance} from './lib/qrAttendance';
 import {registerStaffBiometrics} from './lib/staffBiometrics';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
-async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return defaultSettings;const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return readSettings(rows[0]?.content)}
+const crowdfundingUrl='https://amanah-ummah-crowdfunding.nhawari71.workers.dev';
+async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return {...defaultSettings,donate:crowdfundingUrl};const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return {...readSettings(rows[0]?.content),donate:crowdfundingUrl}}
 const authReady=(e:Env)=>Boolean(e.DATABASE_URL&&e.BETTER_AUTH_SECRET&&e.BETTER_AUTH_URL);
 const limit=(n=200)=>z.string().trim().min(1).max(n);
 const url=z.union([z.literal(''),z.url().refine(s=>s.startsWith('https://'))]).optional();
@@ -43,7 +41,9 @@ app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrato
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
-app.get('/api/public/settings',async c=>c.json({settings:await publicDonationSettings(c.env,await getSettings(c.env))}));
+app.get('/api/public/settings',async c=>c.json({settings:{...await getSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[]}}));
+app.get('/donasi',c=>c.redirect(crowdfundingUrl,302));
+app.get('/donasi/',c=>c.redirect(crowdfundingUrl,302));
 // Public editorial routes use only published content; legacy UUID article URLs redirect to the canonical slug.
 async function latestPosts(e:Env,limit=12):Promise<EditorialItem[]>{
  if(!e.DATABASE_URL)return [];
@@ -225,28 +225,9 @@ app.post('/api/admin/settings',async c=>{
  if(!(await Promise.all([p.data.logo_url,p.data.hero_image_url].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media publik tidak valid.',403);
  return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'settings.save')});
 });
-app.post('/api/admin/donations/campaigns',async c=>{
- const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
- const p=await data(c,donationCampaignSettingsSchema);if(!p.success)return error(c,'Periksa data program donasi.');
- if(!(await Promise.all([...new Set(p.data.donation_campaigns.map(v=>v.image))].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media program tidak valid.',403);
- const sql=db(c.env),[current]=await sql`SELECT content FROM site_settings WHERE id='foundation'`;
- const old=readSettings(current?.content);if(!allowedCampaignChange(old.donation_campaigns,p.data.donation_campaigns))return error(c,'Program yang sudah disimpan hanya dapat ditutup. Saldo awal tidak dapat diubah.',409);
- const patch=JSON.stringify(p.data),initial=JSON.stringify({...defaultSettings,...p.data});
- const previous=JSON.stringify(current?.content?.donation_campaigns??null);
- const [row]=await sql`INSERT INTO site_settings(id,content) VALUES('foundation',${initial}::jsonb)
- ON CONFLICT(id) DO UPDATE SET content=site_settings.content||${patch}::jsonb,updated_at=now()
- WHERE coalesce(site_settings.content->'donation_campaigns','null'::jsonb)=${previous}::jsonb RETURNING content`;
- if(!row)return error(c,'Program telah diubah admin lain. Muat ulang dashboard.',409);
- await audit(sql,m,'donations.campaigns.save','foundation');return c.json({ok:true,settings:readSettings(row.content)});
-});
-app.post('/api/admin/donations/payment',async c=>{
- const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
- const p=await data(c,donationPaymentSettingsSchema);if(!p.success)return error(c,'Periksa pengaturan QRIS dan WhatsApp.');
- if(p.data.donation_enabled&&!donationReady(p.data))return error(c,'Lengkapi QRIS dan WhatsApp admin donasi sebelum aktivasi.');
- if(!await mediaReferenceAllowed(c.env,p.data.donation_qris_url,'brand',null))return error(c,'Media QRIS tidak valid.',403);
- return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'donations.payment.save')});
-});
-registerDonationLedger(app,getSettings,rate);
+// Donation writes retired; historical database tables remain intact.
+app.all('/api/admin/donations/*',c=>error(c,'Pengelolaan donasi dipindahkan ke website crowdfunding.',410));
+app.all('/api/public/donations/*',c=>error(c,'Pembayaran dipindahkan ke website crowdfunding.',410));
 app.get('/api/admin/posts/:id/preview',async c=>{
  const id=articleId(c.req.param('id')||''),m=c.get('member');if(!id)return error(c,'Berita tidak ditemukan.',404);
  const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;

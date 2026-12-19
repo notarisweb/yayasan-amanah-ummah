@@ -4,7 +4,7 @@
  "main":"src/worker.ts",
  "compatibility_date":"2026-12-18",
  "compatibility_flags":["nodejs_compat"],
- "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/api/*","/berita","/berita/*","/robots.txt","/sitemap.xml"]},
+ "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/api/*","/donasi","/donasi/","/berita","/berita/*","/robots.txt","/sitemap.xml"]},
  "r2_buckets":[{"binding":"MEDIA_PUBLIC","bucket_name":"amanah-public"},{"binding":"MEDIA_PRIVATE","bucket_name":"amanah-private"}],
  "keep_vars":true,
  "vars":{"BETTER_AUTH_URL":"https://amanah-ummah-preview.nhawari71.workers.dev","GEMINI_MODEL":"gemini-3.5-flash-lite","PUBLIC_SITE_URL":"https://yayasanamanahummah.id","PPDB_ENABLED":"false","FCM_DIAGNOSTIC_ENABLED":"false"},
