@@ -1,0 +1,94 @@
+name: Resume tested Amanah Smart APK pilot publication
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: amanah-android-pilot-resume
+  cancel-in-progress: false
+env:
+  SOURCE_RUN: '50687150672'
+  SOURCE_SHA: '96d7328aeaee2f489f3f6bbb6ab1eb3e3974a3f2'
+  SOURCE_ARTIFACT: '17390119760'
+  SOURCE_DIGEST: 'sha256:e010ef112e036a526a8966cf5748b51fdc977c7324698233b4a68a97b096fe82'
+  CERTIFICATE: 'aa59947f4b04acd104f4c4e872afe2482466bcd040844aff6df02db06708c881'
+jobs:
+  install-test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify source run and immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e --arg sha "$SOURCE_SHA" '
+            .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == $sha and .path == ".github/workflows/android-release.yml" and .status == "completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" | jq -e 'any(.jobs[]; .name == "release" and .conclusion == "success" and any(.steps[]; .name == "Scan release APK locally on CI runner" and .conclusion == "success"))'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT" | jq -e --arg digest "$SOURCE_DIGEST" --argjson run "$SOURCE_RUN" '
+            .name == "amanah-smart-signed-release" and .expired == false and .digest == $digest and .workflow_run.id == $run'
+      - uses: actions/download-artifact@v4
+        with:
+          name: amanah-smart-signed-release
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: release-output
+      - name: Validate original scan and signer receipt
+        run: |
+          cd release-output
+          sha256sum --check SHA256SUMS.txt
+          grep -Fx "Build commit: $SOURCE_SHA" verification.txt
+          grep -Fx "Signing certificate SHA-256: $CERTIFICATE" verification.txt
+          grep -Eq '^Infected files: +0$' verification.txt
+          grep -F "ClamAV signature scan completed without a detection" verification.txt
+      - name: Install and launch on Android emulator
+        timeout-minutes: 18
+        run: bash .github/scripts/android-install-smoke.sh release-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amanah-smart-installation-proof
+          path: release-output/installation.txt
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: install-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: amanah-smart-signed-release
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: release-output
+      - uses: actions/download-artifact@v4
+        with:
+          name: amanah-smart-installation-proof
+          path: release-output
+      - name: Publish only the exact signed, scanned, installed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release-output
+          sha256sum --check SHA256SUMS.txt
+          grep -Fx "Build commit: $SOURCE_SHA" verification.txt
+          grep -Fx "Signing certificate SHA-256: $CERTIFICATE" verification.txt
+          grep -Eq '^Infected files: +0$' verification.txt
+          grep -F "ClamAV signature scan completed without a detection" verification.txt
+          grep -Fx "Android API 35 emulator installation and launch succeeded." installation.txt
+          grep -Fx "APK SHA-256: $(sha256sum amanah-smart-release.apk | cut -d ' ' -f 1)" installation.txt
+          gh release create "android-pilot-$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --title "Amanah Smart Android 0.7.0 — Uji coba resmi" --notes "Build menggunakan sertifikat yayasan, lulus verifikasi APK, pemindaian ClamAV tanpa deteksi, serta instalasi dan pembukaan di emulator Android API 35. Pemindaian bukan jaminan keamanan mutlak. Uji terbatas di HP sebelum distribusi luas." amanah-smart-release.apk SHA256SUMS.txt verification.txt installation.txt
