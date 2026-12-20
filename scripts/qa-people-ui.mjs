@@ -83,7 +83,10 @@ try{
  await page.getByRole('button',{name:'Masuk',exact:true}).click();
  const nav=page.getByRole('navigation',{name:'Navigasi administrasi'});
  await nav.waitFor();pass('login dashboard foundation admin');
- for(const kind of ['students','employees']){
+ await Promise.all(['students','employees'].map(async kind=>{
+  const page=kind==='students'?browser.contexts()[0].pages()[0]:await browser.contexts()[0].newPage();
+  page.setDefaultTimeout(60000);if(kind==='employees')await page.goto(env.BETTER_AUTH_URL+'/admin/');
+  const nav=page.getByRole('navigation',{name:'Navigasi administrasi'});await nav.waitFor();
   const student=kind==='students',a=randomUUID(),b=randomUUID(),foreign=randomUUID();
   if(student)await sql`INSERT INTO students(id,school_id,name,class_name,status,nisn,guardian_phone) VALUES(${a},${school},'UI QA A','1A','aktif','0012345678','081234567890'),(${b},${school},'UI QA B','1A','aktif','0012345679','081234567891'),(${foreign},${other},'UI Foreign QA','1A','aktif',null,null)`;
   else await sql`INSERT INTO employees(id,school_id,name,position,status,nip,whatsapp) VALUES(${a},${school},'UI QA A','Guru','aktif','000000000000012345','081234567890'),(${b},${school},'UI QA B','Guru','aktif','000000000000012346','081234567891'),(${foreign},${other},'UI Foreign QA','Guru','aktif',null,null)`;
@@ -114,14 +117,14 @@ try{
   await dialog.getByRole('button',{name:'Simpan 2 perubahan'}).click();
   await page.getByText('2 data diperbarui, 0 tidak berubah. Tidak ada data baru.',{exact:true}).waitFor();
   await page.getByRole('row').filter({hasText:'UI QA A Edited'}).waitFor();
-  const data=student?await sql`SELECT * FROM students WHERE school_id=${school} ORDER BY name`:await sql`SELECT * FROM employees WHERE school_id=${school} ORDER BY name`;
-  assert.equal(data.length,2);assert.equal(data[0].id,a);assert.equal(data[1].id,b);assert.equal(data[0].name,'UI QA A Edited');assert.equal(data[0][student?'class_name':'position'],student?'2B':'Wali kelas');assert.equal(new Date(data[0].birth_date).toISOString().slice(0,10),'2010-05-03');assert.equal(data[1].address,'Alamat QA baru');
+  const data=student?await sql`SELECT *,birth_date::text AS birth_date_text FROM students WHERE school_id=${school} ORDER BY name`:await sql`SELECT *,birth_date::text AS birth_date_text FROM employees WHERE school_id=${school} ORDER BY name`;
+  assert.equal(data.length,2);assert.equal(data[0].id,a);assert.equal(data[1].id,b);assert.equal(data[0].name,'UI QA A Edited');assert.equal(data[0][student?'class_name':'position'],student?'2B':'Wali kelas');assert.equal(data[0].birth_date_text,'2010-05-03');assert.equal(data[1].address,'Alamat QA baru');
   pass(kind+' changes preview, save, refreshed table, IDs and row count unchanged; dates and details confirmed in DB');
   dialog=await open(edit);await check(dialog);await dialog.getByText('Semua data sama. Tidak ada yang perlu diperbarui.').waitFor();assert(await dialog.getByRole('button',{name:'Simpan 0 perubahan'}).isDisabled());await close(dialog);pass(kind+' repeat import no duplicate/no save');
   dialog=await open(stale);await check(dialog);await dialog.getByText('Tidak ada data yang akan disimpan selama masih ada baris bermasalah.').waitFor();assert(await dialog.getByRole('button',{name:/Simpan .* perubahan/}).isDisabled());await close(dialog);pass(kind+' stale export blocked');
   const finalRows=student?await sql`SELECT id,name FROM students WHERE school_id=${school}`:await sql`SELECT id,name FROM employees WHERE school_id=${school}`;
   assert.equal(finalRows.length,2);assert(finalRows.some(r=>r.id===a&&r.name==='UI QA A Edited'));pass(kind+' final no extra record');
- }
+ }));
  console.log('BROWSER QA COMPLETE',passed,'checks');
 }catch(e){console.error(e);if(browser){const p=browser.contexts()[0]?.pages()[0];if(p)console.log('SCREEN TEXT', (await p.locator('body').innerText().catch(()=>'' )).slice(-3500));}process.exitCode=1}
 finally{await browser?.close();server.close();Pool.prototype.connect=connect;Pool.prototype.end=end;await pool.end();await rm(temp,{recursive:true,force:true});}
