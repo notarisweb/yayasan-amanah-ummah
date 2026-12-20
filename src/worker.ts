@@ -22,7 +22,9 @@ import {registerStaffBiometrics} from './lib/staffBiometrics';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 const crowdfundingUrl='https://amanah-ummah-crowdfunding.nhawari71.workers.dev';
+const publicDefaults={...defaultSettings,donate:crowdfundingUrl};
 async function getSettings(e:Env):Promise<SiteSettings>{if(!e.DATABASE_URL)return {...defaultSettings,donate:crowdfundingUrl};const rows=await db(e)`SELECT content FROM site_settings WHERE id='foundation'`;return {...readSettings(rows[0]?.content),donate:crowdfundingUrl}}
+async function publicSettings(e:Env):Promise<SiteSettings>{return getSettings(e).catch(()=>publicDefaults)}
 const authReady=(e:Env)=>Boolean(e.DATABASE_URL&&e.BETTER_AUTH_SECRET&&e.BETTER_AUTH_URL);
 const limit=(n=200)=>z.string().trim().min(1).max(n);
 const url=z.union([z.literal(''),z.url().refine(s=>s.startsWith('https://'))]).optional();
@@ -39,9 +41,9 @@ const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:path==
 app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
-app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows.length?rows:schools})});
+app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
-app.get('/api/public/settings',async c=>c.json({settings:{...await getSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[]}}));
+app.get('/api/public/settings',async c=>c.json({settings:{...await publicSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[]}}));
 app.get('/donasi',c=>c.redirect(crowdfundingUrl,302));
 app.get('/donasi/',c=>c.redirect(crowdfundingUrl,302));
 // Public editorial routes use only published content; legacy UUID article URLs redirect to the canonical slug.
@@ -68,19 +70,19 @@ app.on('GET',['/berita','/berita/'],async c=>{
  const rawPage=Number(c.req.query('halaman')||'1'),page=Number.isSafeInteger(rawPage)?Math.max(1,Math.min(100,rawPage)):1,offset=(page-1)*12;
  let items:EditorialItem[]=[],categories:string[]=[];
  if(c.env.DATABASE_URL){
-  const sql=db(c.env),[rows,cats]=await Promise.all([
+  try{const sql=db(c.env),[rows,cats]=await Promise.all([
     sql`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' AND (${category}='' OR lower(p.category)=lower(${category})) AND (${q}='' OR strpos(lower(p.title||' '||p.summary||' '||p.category),lower(${q}))>0) ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT 13 OFFSET ${offset}`,
     sql`SELECT category FROM posts WHERE status='published' GROUP BY category ORDER BY category LIMIT 30`
-  ]);items=rows as EditorialItem[];categories=cats.map(r=>String(r.category));
+  ]);items=rows as EditorialItem[];categories=cats.map(r=>String(r.category));}catch{/* Official-source public news remains available. */}
  }
  if(!items.length&&page===1){items=news.filter(p=>(!category||p.category.toLowerCase()===category.toLowerCase())&&(!q||[p.title,p.summary,p.category].join(' ').toLowerCase().includes(q.toLowerCase())));}
- const site=await getSettings(c.env),canonical=new URL(archiveHref(q,category,page),c.req.url).href;c.header('Cache-Control','public, max-age=60');return c.html(archiveDocument(site,items.slice(0,12),q,category,page,items.length>12&&page<100,canonical,categories));
+ const site=await publicSettings(c.env),canonical=new URL(archiveHref(q,category,page),c.req.url).href;c.header('Cache-Control','public, max-age=60');return c.html(archiveDocument(site,items.slice(0,12),q,category,page,items.length>12&&page<100,canonical,categories));
 });
 app.on('GET',['/berita/:id','/berita/:id/'],async c=>{
  const post=await getPublishedPost(c.env,articleId(c.req.param('id')||'')||'');
  if(!post)return c.html('<!doctype html><html lang="id"><title>Berita tidak ditemukan</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/article.css"><main class="wrap article"><h1>Berita tidak ditemukan.</h1><a href="/berita/">Kembali ke berita yayasan</a></main></html>',404);
  const path=articlePath(post);if(new URL(c.req.url).pathname!==path)return c.redirect(path,301);
- const [site,related]=await Promise.all([getSettings(c.env),latestPosts(c.env,7)]);const canonical=new URL(path,c.req.url).href;
+ const [site,related]=await Promise.all([publicSettings(c.env),latestPosts(c.env,7).catch(()=>[])]);const canonical=new URL(path,c.req.url).href;
  c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');c.header('Cache-Control','public, max-age=60');
  c.header('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; script-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
  return c.html(articleDocument(post,site,canonical,related.filter(p=>p.id!==post.id).slice(0,5)));
@@ -89,16 +91,16 @@ app.get('/robots.txt',c=>{const origin=new URL(c.req.url).origin;return c.text('
 const xml=(s:string)=>s.replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[v]||v));
 app.get('/sitemap.xml',async c=>{
  const origin=new URL(c.req.url).origin;
- const rows=c.env.DATABASE_URL?await db(c.env)`SELECT id,title,updated_at FROM posts WHERE status='published' ORDER BY updated_at DESC LIMIT 10000`:[];
- const entries=['/','/berita/','/ppdb/','/donasi/'].map(path=>'<url><loc>'+xml(origin+path)+'</loc></url>').concat(rows.map(p=>'<url><loc>'+xml(origin+articlePath({id:p.id,title:p.title}))+'</loc>'+(dateIso(p.updated_at)?'<lastmod>'+dateIso(p.updated_at)+'</lastmod>':'')+'</url>'));
+ const rows=c.env.DATABASE_URL?await db(c.env)`SELECT id,title,updated_at FROM posts WHERE status='published' ORDER BY updated_at DESC LIMIT 10000`.catch(()=>[]):[];
+ const entries=['/','/berita/','/ppdb/'].map(path=>'<url><loc>'+xml(origin+path)+'</loc></url>').concat(rows.map(p=>'<url><loc>'+xml(origin+articlePath({id:p.id,title:p.title}))+'</loc>'+(dateIso(p.updated_at)?'<lastmod>'+dateIso(p.updated_at)+'</lastmod>':'')+'</url>'));
  return c.body('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries.join('')+'</urlset>',200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=300'});
 });
 app.get('/api/public/admissions',async c=>{
  if(!c.env.DATABASE_URL)return c.json({schools,cycles:[],enabled:false});
- const sql=db(c.env);const rows=await sql`SELECT id,name,level,location,website FROM schools WHERE active ORDER BY name`;
+ try{const sql=db(c.env);const rows=await sql`SELECT id,name,level,location,website FROM schools WHERE active ORDER BY name`;
  const enabled=c.env.PPDB_ENABLED==='true';
  const cycles=enabled?await sql`SELECT id,school_id,name,opens_on,closes_on,description FROM admission_cycles WHERE published AND current_date BETWEEN opens_on AND closes_on ORDER BY opens_on`:[];
- return c.json({schools:rows,cycles,enabled});
+ return c.json({schools:rows,cycles,enabled});}catch{return c.json({schools,cycles:[],enabled:false})}
 });
 const bytesToHex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 async function rate(c:any,scope:string,max:number,seconds:number){
@@ -145,24 +147,25 @@ app.post('/api/public/applications',async c=>{
  return rows.length?c.json({reference},201):error(c,'Gelombang pendaftaran tidak tersedia.',409);
 });
 const fallback=(q:string,site:SiteSettings=defaultSettings)=>{
- const s=q.toLowerCase();if(/sekolah|unit|ra |smp|sd|mi /.test(s))return 'Unit yang tercantum di situs yayasan: '+schools.map(s=>s.name).join(', ')+'. Silakan gunakan menu Unit sekolah.';
+ const s=q.toLowerCase();
  if(/ppdb|spmb|daftar|biaya|kuota|jadwal/.test(s))return 'Jadwal, biaya dan kuota PPDB belum dikonfirmasi di portal ini. Silakan pilih sekolah di menu PPDB atau hubungi petugas humas melalui '+site.humas_whatsapp+'.';
  if(/kontak|alamat|nomor|telepon|whatsapp|humas|\bwa\b/.test(s))return 'Kantor pusat: '+site.address+'. Kontak kantor '+site.phone+'. WhatsApp petugas Humas '+site.humas_whatsapp+'. Email '+site.email+'.';
  if(/donasi|sumbang/.test(s))return 'Tautan donasi resmi: '+site.donate+'. Pastikan informasi tujuan donasi benar sebelum melanjutkan.';
+ if(/sekolah|unit|ra |smp|sd|mi /.test(s))return 'Unit yang tercantum di situs yayasan: '+schools.map(s=>s.name).join(', ')+'. Silakan gunakan menu Unit sekolah.';
  return foundation.description+' Untuk informasi lebih lengkap silakan hubungi humas resmi.';
 };
 app.post('/api/public/chat',async c=>{
  const p=await data(c,z.object({messages:z.array(z.object({role:z.enum(['user','assistant']),text:limit(1000)})).min(1).max(8)}));if(!p.success)return error(c,'Pertanyaan tidak valid.');
  const question=p.data.messages.at(-1);if(!question||question.role!=='user')return error(c,'Pertanyaan tidak valid.');
- const site=await getSettings(c.env).catch(()=>defaultSettings);
+ const site=await publicSettings(c.env);
  if(!c.env.GEMINI_API_KEY||!c.env.GEMINI_MODEL||!authReady(c.env))return c.json({answer:'Mode informasi dasar (Gemini belum aktif). '+fallback(question.text,site),mode:'fallback',reason:'not_configured',sources:['https://yayasanamanahummah.id/']});
- if(!await rate(c,'chat',12,3600))return error(c,'Batas percakapan sementara tercapai.',429);
+ try{if(!await rate(c,'chat',12,3600))return error(c,'Batas percakapan sementara tercapai.',429);
  if(!await rate({...c,req:{header:()=> 'global'},env:c.env},'chat-global',200,86400))return error(c,'Layanan chat mencapai batas harian.',429);
  // Only approved public data, never student, employee, applicant or auth tables.
  const sql=db(c.env);const k=await sql`SELECT title,body,source FROM knowledge WHERE published ORDER BY updated_at DESC LIMIT 100`;
  const units=await sql`SELECT name,level,location,website,phone,description FROM schools WHERE active ORDER BY name`;
  const posts=await sql`SELECT title,summary,category FROM posts WHERE status='published' ORDER BY updated_at DESC LIMIT 15`;
- const cycles=await sql`SELECT s.name AS school,ac.name,ac.opens_on,ac.closes_on,ac.description FROM admission_cycles ac JOIN schools s ON s.id=ac.school_id WHERE ac.published AND current_date BETWEEN ac.opens_on AND ac.closes_on LIMIT 30`;
+ const cycles=c.env.PPDB_ENABLED==='true'?await sql`SELECT s.name AS school,ac.name,ac.opens_on,ac.closes_on,ac.description FROM admission_cycles ac JOIN schools s ON s.id=ac.school_id WHERE ac.published AND s.active AND current_date BETWEEN ac.opens_on AND ac.closes_on LIMIT 30`:[];
  const context=JSON.stringify({currentContact:{name:site.full_name,address:site.address,email:site.email,phone:site.phone,officeWhatsapp:site.whatsapp,humasWhatsapp:site.humas_whatsapp,humasPhone:'+'+site.humas_whatsapp.split('/').pop(),donate:site.donate},profile:knowledge,schools:units,knowledge:k,posts,ppdb:c.env.PPDB_ENABLED==='true'?cycles:[]}).slice(0,45000);
  const model=c.env.GEMINI_MODEL.replace(/^models\//,'');
  if(!/^gemini-[a-z0-9.-]+$/i.test(model))return error(c,'Model AI belum dikonfigurasi.',503);
@@ -171,6 +174,7 @@ app.post('/api/public/chat',async c=>{
  // Safe reason codes only; never return Google error details or the API key.
  console.warn('Humas Gemini fallback:',result.reason);
  return c.json({answer:geminiFallbackMessage[result.reason]+' Mode informasi dasar: '+fallback(question.text,site),mode:'fallback',reason:result.reason,sources:['https://yayasanamanahummah.id/']});
+ }catch{return c.json({answer:'Mode informasi dasar (layanan sementara tidak tersedia). '+fallback(question.text,site),mode:'fallback',reason:'service_unavailable',sources:['https://yayasanamanahummah.id/']})}
 });
 app.on(['GET','POST'],'/api/auth/*',async c=>{
  if(!authReady(c.env))return error(c,'Autentikasi belum dikonfigurasi.',503);
