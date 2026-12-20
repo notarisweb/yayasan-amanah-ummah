@@ -76,3 +76,24 @@ test('dedicated donation writes require authenticated admin and same origin',asy
   assert.equal((await req(route,{method:'POST',headers:{Origin:'https://unrelated.test','Content-Type':'application/json'},body:'{}'})).status,403);
  }
 });
+
+test('public donation routes are retired, destination stays crowdfunding',async()=>{
+ for(const p of ['/donasi','/donasi/']){
+  const r=await req(p);assert.equal(r.status,302);assert.equal(r.headers.get('location'),'https://amanah-ummah-crowdfunding.nhawari71.workers.dev');
+ }
+ assert.equal((await req('/api/public/donations/create',{method:'POST',body:'{}'})).status,410);
+});
+test('chat fallback prioritizes PPDB questions containing the word sekolah',async()=>{
+ const r=await req('/api/public/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',text:'Berapa biaya sekolah untuk PPDB?'}]})});
+ assert.equal(r.status,200);const d=await r.json();assert.equal(d.mode,'fallback');assert.match(d.answer,/Jadwal, biaya dan kuota PPDB/);assert.match(d.answer,/6285700700135/);
+});
+test('public settings, admissions, news archive and chat degrade safely with invalid database connection',async()=>{
+ // Intentionally invalid URL, no outbound database call.
+ const offline={DATABASE_URL:'invalid-database-url',GEMINI_API_KEY:'unused',GEMINI_MODEL:'gemini-test',BETTER_AUTH_SECRET:'unused',BETTER_AUTH_URL:'https://example.test',PPDB_ENABLED:'true'};
+ const get=(p,options={})=>worker.fetch(new Request('https://example.test'+p,options),offline,{});
+ const settings=await get('/api/public/settings');assert.equal(settings.status,200);assert.equal((await settings.json()).settings.humas_whatsapp,'https://wa.me/6285700700135');
+ const admissions=await get('/api/public/admissions');assert.equal(admissions.status,200);assert.equal((await admissions.json()).enabled,false);
+ const archive=await get('/berita/?q=kompetensi');assert.equal(archive.status,200);assert.match(await archive.text(),/Hasil pencarian: kompetensi/);
+ const chat=await get('/api/public/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',text:'Kontak humas'}]})});assert.equal(chat.status,200);assert.equal((await chat.json()).reason,'service_unavailable');
+ const sitemap=await get('/sitemap.xml');assert.equal(sitemap.status,200);assert.match(await sitemap.text(),/\/berita\//);
+});
