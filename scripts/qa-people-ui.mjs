@@ -74,7 +74,7 @@ try{
  await sql`INSERT INTO memberships(user_id,role,school_id) VALUES(${uid},'foundation_admin',null)`;
  await new Promise(r=>server.listen(0,'127.0.0.1',r));env.BETTER_AUTH_URL='http://127.0.0.1:'+server.address().port;
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
- const page=await browser.newPage({viewport:{width:1440,height:950},acceptDownloads:true});page.setDefaultTimeout(45000);
+ const context=await browser.newContext({viewport:{width:1440,height:950},acceptDownloads:true});const page=await context.newPage();page.setDefaultTimeout(45000);
  page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
  page.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=400)console.log('API STATUS',r.status(),new URL(r.url()).pathname)});
  await page.goto(env.BETTER_AUTH_URL+'/admin/');
