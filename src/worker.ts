@@ -99,7 +99,7 @@ app.get('/api/public/admissions',async c=>{
  if(!c.env.DATABASE_URL)return c.json({schools,cycles:[],enabled:false});
  try{const sql=db(c.env);const rows=await sql`SELECT id,name,level,location,website FROM schools WHERE active ORDER BY name`;
  const enabled=c.env.PPDB_ENABLED==='true';
- const cycles=enabled?await sql`SELECT id,school_id,name,opens_on,closes_on,description FROM admission_cycles WHERE published AND current_date BETWEEN opens_on AND closes_on ORDER BY opens_on`:[];
+ const cycles=enabled?await sql`SELECT ac.id,ac.school_id,ac.name,ac.opens_on,ac.closes_on,ac.description FROM admission_cycles ac JOIN schools s ON s.id=ac.school_id AND s.active WHERE ac.published AND current_date BETWEEN ac.opens_on AND ac.closes_on ORDER BY ac.opens_on`:[];
  return c.json({schools:rows,cycles,enabled});}catch{return c.json({schools,cycles:[],enabled:false})}
 });
 const bytesToHex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -143,7 +143,7 @@ app.post('/api/public/applications',async c=>{
  if(!await rate(c,'ppdb',4,3600))return error(c,'Terlalu banyak permintaan. Coba lagi nanti.',429);
  const p=await data(c,z.object({cycle_id:z.uuid(),applicant_name:limit(100),guardian_name:limit(100),guardian_phone:z.string().regex(/^[+0-9 ()-]{7,25}$/),consent:z.literal(true)}));if(!p.success)return error(c,'Data pendaftaran tidak lengkap atau tidak valid.');
  const d=p.data;const reference='AU-'+crypto.randomUUID().replaceAll('-','').slice(0,16).toUpperCase();
- const rows=await db(c.env)`INSERT INTO applications(reference,cycle_id,applicant_name,guardian_name,guardian_phone) SELECT ${reference},id,${d.applicant_name},${d.guardian_name},${d.guardian_phone} FROM admission_cycles WHERE id=${d.cycle_id}::uuid AND published AND current_date BETWEEN opens_on AND closes_on RETURNING reference`;
+ const rows=await db(c.env)`INSERT INTO applications(reference,cycle_id,applicant_name,guardian_name,guardian_phone) SELECT ${reference},ac.id,${d.applicant_name},${d.guardian_name},${d.guardian_phone} FROM admission_cycles ac JOIN schools s ON s.id=ac.school_id AND s.active WHERE ac.id=${d.cycle_id}::uuid AND ac.published AND current_date BETWEEN ac.opens_on AND ac.closes_on RETURNING reference`;
  return rows.length?c.json({reference},201):error(c,'Gelombang pendaftaran tidak tersedia.',409);
 });
 const fallback=(q:string,site:SiteSettings=defaultSettings)=>{
