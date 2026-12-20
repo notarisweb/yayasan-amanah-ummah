@@ -35,11 +35,11 @@ test('WhatsApp confirmation carries its ledger reference',()=>{
  const official={donation_enabled:true,donation_qris_url:'/api/public/media/00000000-0000-4000-8000-000000000001',donation_admin_whatsapp:'https://wa.me/6281234567890'};
  const link=confirmationUrl(official,sourceCampaigns[0],valid,'AU-0123456789ABCDEF');assert.match(new URL(link).searchParams.get('text'),/Referensi donasi: AU-0123456789ABCDEF/);
 });
-test('ledger routes fail closed without configured auth and reject cross-origin creation',async()=>{
+test('retired donation routes fail closed and reject cross-origin creation',async()=>{
  const req=(p,options={})=>worker.fetch(new Request('https://example.test'+p,options),{},{});
  for(const path of ['transactions','reports'])assert.equal((await req('/api/admin/donations/'+path)).status,503);
  for(const path of ['/api/admin/donations/transactions','/api/admin/donations/review','/api/public/donations/create']){
-  assert.equal((await req(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
+  assert.equal((await req(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,path.startsWith('/api/public/')?410:503);
   assert.equal((await req(path,{method:'POST',headers:{Origin:'https://other.test','Content-Type':'application/json'},body:'{}'})).status,403);
  }
 });
