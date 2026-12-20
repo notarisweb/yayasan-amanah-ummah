@@ -280,3 +280,28 @@
 @media(max-width:760px){
  .admin-body .sidebar button.selected{box-shadow:inset 0 -3px 0 #e9ad55,0 3px 9px #06070940}
 }
+
+/* Compact grouped navigation — single-open disclosure with an active-section indicator. */
+.admin-body .sidebar .admin-nav{display:flex;flex-direction:column;gap:4px;overflow:visible;padding:0}
+.admin-body .sidebar .admin-nav-group{display:flex;flex-direction:column;min-width:0}
+.admin-body .sidebar .admin-nav-item,.admin-body .sidebar .admin-nav-trigger{width:100%;min-width:0;min-height:42px;white-space:normal}
+.admin-body .sidebar .admin-nav-item span,.admin-body .sidebar .admin-nav-trigger span,.admin-body .sidebar .admin-nav-mobile-toggle span{flex:1;min-width:0;overflow-wrap:break-word}
+.admin-body .sidebar .admin-nav-trigger{font-weight:650}
+.admin-body .sidebar .admin-nav-trigger.contains-active{color:#fff;background:#ffffff0b}
+.admin-body .sidebar .admin-nav-trigger.contains-active>svg:first-child{color:#f3bb69}
+.admin-body .sidebar .admin-nav-chevron{margin-left:auto;transition:transform .18s ease}
+.admin-body .sidebar button[aria-expanded="true"] .admin-nav-chevron{transform:rotate(180deg)}
+.admin-body .sidebar .admin-nav-children{display:flex;flex-direction:column;gap:2px;border-left:1px solid #77787d60;margin:2px 0 4px 20px;padding-left:7px}
+.admin-body .sidebar .admin-nav-children[hidden]{display:none}
+.admin-body .sidebar .admin-nav-children .admin-nav-item{min-height:37px;padding:8px 9px;font-size:12.4px;gap:8px}
+.admin-body .sidebar .admin-nav-children .admin-nav-item svg{width:16px;height:16px}
+.admin-body .sidebar .admin-nav-mobile-toggle{display:none}
+@media(max-width:760px){
+ .admin-body .sidebar .admin-nav-mobile-toggle{display:flex;width:100%;min-height:42px;background:#ffffff0b}
+ .admin-body .sidebar .admin-nav{display:none;padding:4px 0;gap:4px}
+ .admin-body .sidebar .admin-nav.mobile-open{display:flex}
+ .admin-body .sidebar .admin-nav-item,.admin-body .sidebar .admin-nav-trigger{min-height:42px}
+ .admin-body .sidebar .admin-nav-children .admin-nav-item{min-height:40px}
+ .admin-body .sidebar .admin-nav-item.selected{box-shadow:inset 3px 0 0 #e9ad55,0 3px 9px #06070940}
+}
+@media(prefers-reduced-motion:reduce){.admin-body .sidebar .admin-nav-chevron{transition:none}}
