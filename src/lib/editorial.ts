@@ -1,5 +1,5 @@
 // Editorial URLs and video embeds. No third-party API, arbitrary embed HTML, or server-side URL fetch.
-export type EditorialItem={id?:string;title:string;category:string;summary:string;image?:string;image_url?:string|null;image_alt?:string|null;url?:string;created_at?:string|Date|null;published_at?:string|Date|null;updated_at?:string|Date|null;school_name?:string|null};
+export type EditorialItem={id?:string;title:string;category:string;summary:string;image?:string;image_url?:string|null;image_alt?:string|null;url?:string;created_at?:string|Date|null;published_at?:string|Date|null;updated_at?:string|Date|null;school_name?:string|null;tags?:string[]};
 export type Embed={platform:'YouTube'|'Instagram'|'TikTok';id:string;src:string;url:string;vertical:boolean};
 const hosts=(...names:string[])=>new Set(names);
 const yt=hosts('youtube.com','www.youtube.com','m.youtube.com','youtu.be','www.youtube-nocookie.com','youtube-nocookie.com');
@@ -39,7 +39,7 @@ export function dateIso(value?:string|Date|null){if(!value)return undefined;cons
 export function linkTokens(text:string){const links:{text:string;url?:string}[]=[];const rx=/https:\/\/[^\s<>"']+/gi;let last=0;for(const m of text.matchAll(rx)){const start=m.index??0;const cleaned=m[0].replace(/[.,;:!?\])}]+$/,'');const u=safeHttps(cleaned);if(!u)continue;if(start>last)links.push({text:text.slice(last,start)});links.push({text:cleaned,url:u.href});last=start+cleaned.length}if(last<text.length)links.push({text:text.slice(last)});return links}
 export function bodyEmbeds(body:string){const list:Embed[]=[];const seen=new Set<string>();for(const t of linkTokens(body)){if(!t.url)continue;const e=parseEmbed(t.url);const k=e?e.platform+e.id:'';if(e&&!seen.has(k)&&list.length<6){seen.add(k);list.push(e)}}return list}
 export function jsonLd(value:unknown){return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}
-export function archiveHref(q='',category='',page=1){const p=new URLSearchParams();if(q)p.set('q',q);if(category)p.set('kategori',category);if(page>1)p.set('halaman',String(page));return '/berita/'+(p.size?'?'+p:'')}
+export function archiveHref(q='',category='',page=1,tag=''){const p=new URLSearchParams();if(q)p.set('q',q);if(category)p.set('kategori',category);if(tag)p.set('tag',tag);if(page>1)p.set('halaman',String(page));return '/berita/'+(p.size?'?'+p:'')}
 export function seoTitle(p:{title:string;seo_title?:string|null},brand:string){return p.seo_title?.trim()||p.title+' | '+brand}
 export function seoDescription(p:{summary:string;seo_description?:string|null}){return p.seo_description?.trim()||p.summary.slice(0,160)}
 
