@@ -2,6 +2,7 @@ import {Hono} from 'hono';
 import {staffImportPayload,staffSchema,sameStaffIdentity,normalizeStaffUnit,tidyStaff,type StaffImportRow} from './lib/staffImport';
 import {staffTemplateBase64} from './lib/staffTemplate';
 import {registerPeopleBulk} from './lib/peopleBulk';
+import {registerPeopleUpdate} from './lib/peopleUpdateAdmin';
 import {registerStudentAdmin} from './lib/studentAdmin';
 import {bodyLimit} from 'hono/body-limit';
 import {neon} from '@neondatabase/serverless';
@@ -41,7 +42,7 @@ app.use('/api/*',async(c,next)=>{if(c.req.method!=='GET'&&c.req.method!=='HEAD')
  const origin=c.req.header('Origin');if(origin&&origin!==new URL(c.req.url).origin)return error(c,'Origin tidak diizinkan',403);
  if(Number(c.req.header('content-length')||0)>requestSize(c.req.path))return error(c,'Permintaan terlalu besar',413);
  }await next();if(!c.res.headers.has('Cache-Control'))c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
-const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:path==='/api/admin/people/students/import'?1800000:path==='/api/admin/people/employees/import'?1800000:path==='/api/admin/donations/campaigns'?200000:30000;
+const requestSize=(path:string)=>path==='/api/admin/media/upload'?3145728:path==='/api/admin/people/students/import'?1800000:path==='/api/admin/people/employees/import'?1800000:(path==='/api/admin/people/students/update-excel'||path==='/api/admin/people/employees/update-excel')?1800000:path==='/api/admin/donations/campaigns'?200000:30000;
 app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
@@ -312,6 +313,7 @@ app.post('/api/admin/people/employees/import',async c=>{
 });
 registerStudentAdmin(app);
 registerPeopleBulk(app);
+registerPeopleUpdate(app);
 app.post('/api/admin/people/:kind',async c=>{const m=c.get('member'),kind=c.req.param('kind');const p=await data(c,z.object({school_id:schoolId,name:limit(100),detail:limit(100),status:z.enum(['aktif','nonaktif']).default('aktif')}));if(!p.success)return error(c,'Data tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=crypto.randomUUID();
  if(kind==='employees')await sql`INSERT INTO employees(id,school_id,name,position,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;
  else if(kind==='students')await sql`INSERT INTO students(id,school_id,name,class_name,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;else return error(c,'Tipe tidak valid.',404);

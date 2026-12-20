@@ -171,3 +171,8 @@
 .staff-selection-preview{max-height:148px;overflow:auto;list-style:none;padding:10px 15px;margin:8px 0 12px;border:1px solid #e1eae7;border-radius:9px;background:#f8fbfa;font-size:14px}
 .staff-selection-preview li{padding:3px 0}
 .staff-confirm{display:flex!important;align-items:center!important;gap:8px!important}
+.people-change-list{list-style:none;padding:0;margin:0;display:grid;gap:5px;min-width:240px;overflow-wrap:anywhere}
+.people-change-list li{padding:5px 0;border-bottom:1px solid #e1eae7}
+.people-change-list li:last-child{border-bottom:0}
+.people-change-list li span:first-of-type{color:#657673;text-decoration:line-through}
+.people-change-list li span:last-of-type{color:#19584f;font-weight:500}
