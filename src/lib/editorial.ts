@@ -42,3 +42,7 @@ export function jsonLd(value:unknown){return JSON.stringify(value).replace(/[<>&
 export function archiveHref(q='',category='',page=1){const p=new URLSearchParams();if(q)p.set('q',q);if(category)p.set('kategori',category);if(page>1)p.set('halaman',String(page));return '/berita/'+(p.size?'?'+p:'')}
 export function seoTitle(p:{title:string;seo_title?:string|null},brand:string){return p.seo_title?.trim()||p.title+' | '+brand}
 export function seoDescription(p:{summary:string;seo_description?:string|null}){return p.seo_description?.trim()||p.summary.slice(0,160)}
+
+// Standalone CMS image blocks store only scoped, same-origin media references.
+export function inlineImage(block:string){const m=/^!\[([^\]\r\n]{0,220})\]\((\/api\/public\/media\/([0-9a-f-]{36}))\)$/i.exec(block.trim());return m&&uuidRx.test(m[3])?{alt:m[1],path:m[2]}:null}
+export function inlineMediaPaths(body:string){return [...new Set(body.replace(/\r\n/g,'\n').split(/\n\s*\n/).map(inlineImage).filter((v):v is NonNullable<typeof v>=>!!v).map(v=>v.path))]}
