@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       package_release:
-        description: 'Package an APK using the permanent foundation key (requires repository secrets)'
+        description: 'Build, scan and publish the signed APK for pilot use (requires repository secrets)'
         type: boolean
         default: false
 permissions:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install Flutter stable
         run: |
           git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -33,6 +33,7 @@ jobs:
       - name: Create Android project and copy source
         run: |
           flutter config --no-analytics
+          flutter config --jdk-dir="$JAVA_HOME"
           flutter create --platforms android --org id.yayasanamanahummah --project-name amanah_smart --no-pub "$RUNNER_TEMP/amanah_smart"
           cp -r mobile/lib/. "$RUNNER_TEMP/amanah_smart/lib/"
           cp mobile/android_overlay/MainActivity.kt "$RUNNER_TEMP/amanah_smart/android/app/src/main/kotlin/id/yayasanamanahummah/amanah_smart/MainActivity.kt"
@@ -129,3 +130,30 @@ jobs:
           path: release-output/verification.txt
           if-no-files-found: error
           retention-days: 14
+
+  publish-pilot:
+    needs: release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: amanah-smart-signed-release
+          path: release-output
+      - name: Publish direct APK download after signature and antivirus checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-output
+          sha256sum --check SHA256SUMS.txt
+          grep -F "Build commit: $GITHUB_SHA" verification.txt
+          grep -F "ClamAV signature scan completed without a detection" verification.txt
+          TAG="android-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Amanah Smart Android — Uji coba resmi" \
+            --notes "APK release ditandatangani dengan kunci yayasan. Periksa SHA256SUMS.txt dan verification.txt. Pemindaian antivirus bukan jaminan keamanan mutlak. Uji pemasangan pada perangkat Android sebelum distribusi luas." \
+            amanah-smart-release.apk SHA256SUMS.txt verification.txt
