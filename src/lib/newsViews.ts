@@ -1,6 +1,5 @@
 import {html,raw} from 'hono/html';
 import type {SiteSettings} from './settings';
-import {news} from './content';
 import {type EditorialItem,articlePath,archiveHref,dateText,itemHref,validImage,jsonLd} from './editorial';
 export function newsImage(p:EditorialItem,high=false){
  const image=validImage(p.image_url||p.image);
@@ -11,11 +10,11 @@ function leadCard(p:EditorialItem){return html`<article class="editorial-lead"><
 export function newsListItem(p:EditorialItem){return html`<article class="editorial-list-item"><a class="list-image" href="${itemHref(p)}">${newsImage(p)}</a><div>${newsMeta(p)}<h3><a href="${itemHref(p)}">${p.title}</a></h3><p>${p.summary}</p></div></article>`}
 export function newsGridCard(p:EditorialItem){return html`<article class="editorial-grid-card"><a class="grid-image" href="${itemHref(p)}">${newsImage(p)}</a>${newsMeta(p)}<h3><a href="${itemHref(p)}">${p.title}</a></h3><p>${p.summary}</p></article>`}
 export function homeEditorial(items:EditorialItem[]){
- const list=items.length?items:news;
+ const list=items;
  const lead=list[0],others=list.slice(1,5),more=list.slice(5,11);
  return html`<div class="editorial-heading"><div><p class="section-kicker">Kabar Yayasan</p><h1>Berita &amp; informasi</h1></div><a class="editorial-read" href="/berita/">Semua berita <span aria-hidden="true">↗</span></a></div>
- <div class="editorial-feature">${leadCard(lead)}<section class="editorial-side"><div class="side-heading"><h2>${items.length?'Berita terbaru':'Dari situs resmi'}</h2><span></span></div>${others.length?others.map(newsListItem):html`<p class="editorial-empty">Belum ada artikel lain.</p>`}<a class="side-all" href="/berita/">Lihat arsip berita <span>→</span></a></section></div>
- ${more.length?html`<section class="editorial-more"><div class="side-heading"><h2>Informasi lainnya</h2><span></span></div><div class="editorial-grid">${more.map(newsGridCard)}</div></section>`:''}`;
+ ${!lead?html`<div class="editorial-empty"><p>Belum ada berita yang tersedia.</p></div>`:html`<div class="editorial-feature">${leadCard(lead)}<section class="editorial-side"><div class="side-heading"><h2>Berita terbaru</h2><span></span></div>${others.length?others.map(newsListItem):html`<p class="editorial-empty">Belum ada artikel lain.</p>`}<a class="side-all" href="/berita/">Lihat arsip berita <span>→</span></a></section></div>
+  ${more.length?html`<section class="editorial-more"><div class="side-heading"><h2>Informasi lainnya</h2><span></span></div><div class="editorial-grid">${more.map(newsGridCard)}</div></section>`:''}`}`;
 }
 export function portalHeader(s:SiteSettings){return html`<header class="portal-header"><div class="portal-top"><div class="wrap"><span>${s.location}</span><a href="${s.humas_whatsapp}">Hubungi humas ↗</a></div></div><div class="wrap portal-masthead"><a class="portal-brand" href="/">${s.logo_url?html`<img src="${s.logo_url}" alt="" referrerpolicy="no-referrer">`:html`<span class="portal-mark">AU</span>`}<span><strong>${s.brand_name}</strong><small>YAYASAN · PENDIDIKAN &amp; UMAT</small></span></a><form class="portal-search" action="/berita/" method="get"><label class="sr-only" for="portal-q">Cari berita</label><input id="portal-q" type="search" name="q" maxlength="100" placeholder="Cari berita atau informasi"><button type="submit" aria-label="Cari berita">Cari</button></form><a class="portal-ppdb" href="/ppdb/">PPDB Online ↗</a></div><nav class="portal-nav" aria-label="Navigasi"><div class="wrap"><a href="/">Beranda</a><a href="/berita/">Berita</a>${['Pendidikan','Dakwah','Kemanusiaan','Ekonomi'].map(cat=>html`<a href="${archiveHref('',cat)}">${cat}</a>`)}<a href="/#sekolah">Unit sekolah</a><a href="/#profil">Profil</a><a href="/donasi/">Donasi</a></div></nav></header>`}
 export function portalFooter(s:SiteSettings){return html`<footer class="portal-footer"><div class="wrap"><div><strong>${s.full_name}</strong><p>${s.tagline}</p></div><div><p>${s.address}</p><a href="mailto:${s.email}">${s.email}</a> · <a href="${s.humas_whatsapp}">Humas yayasan</a></div></div></footer>`}
