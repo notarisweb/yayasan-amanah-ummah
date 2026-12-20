@@ -1,0 +1,22 @@
+// Run only against a fresh disposable QA database. Never point at production.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {neon} from '@neondatabase/serverless';
+import worker from '../src/worker.ts';
+const databaseURL=process.env.QA_DATABASE_URL;
+assert(databaseURL&&new URL(databaseURL).pathname==='/amanah_qa','Requires disposable amanah_qa database');
+const sql=neon(databaseURL);assert.equal((await sql`SELECT current_database() AS db`)[0].db,'amanah_qa');
+const school='qa-inactive-'+randomUUID().slice(0,8);
+await sql`INSERT INTO schools(id,name,level,location,active) VALUES(${school},'QA inactive unit','RA','Synthetic',false)`;
+const [cycle]=await sql`INSERT INTO admission_cycles(school_id,name,opens_on,closes_on,published) VALUES(${school},'Synthetic',current_date-1,current_date+1,true) RETURNING id`;
+const origin='https://qa.example.test',env={DATABASE_URL:databaseURL,BETTER_AUTH_URL:origin,BETTER_AUTH_SECRET:randomUUID()+randomUUID(),PPDB_ENABLED:'true'};
+const req=(path,body)=>worker.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.200'},body:body?JSON.stringify(body):undefined}),env,{});
+const data=await (await req('/api/public/admissions')).json();
+assert(!data.schools.some(x=>x.id===school));assert(!data.cycles.some(x=>x.id===cycle.id));
+console.log('PASS inactive school and PPDB cycle not listed');
+const payload={cycle_id:cycle.id,applicant_name:'QA Applicant',guardian_name:'QA Guardian',guardian_phone:'00000000000',consent:true};
+assert.equal((await req('/api/public/applications',payload)).status,409);
+console.log('PASS inactive school cannot receive applications');
+await sql`UPDATE schools SET active=true WHERE id=${school}`;
+assert.equal((await req('/api/public/applications',payload)).status,201);
+console.log('PASS active school accepts valid application');
