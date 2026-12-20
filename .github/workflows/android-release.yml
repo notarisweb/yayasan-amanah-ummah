@@ -2,7 +2,7 @@ name: Validate and package Amanah Smart Android release
 on:
   push:
     branches: [android-release-prep, main]
-    paths: ['.github/workflows/android-release.yml', 'mobile/tools/configure_release.py']
+    paths: ['.github/workflows/android-release.yml', 'mobile/tools/configure_release.py', '.github/amanah-android-signing.sha256']
   workflow_dispatch:
     inputs:
       package_release:
@@ -95,6 +95,10 @@ jobs:
           expected="$(keytool -exportcert -keystore "$AMANAH_ANDROID_KEYSTORE_PATH" -alias "$AMANAH_ANDROID_KEY_ALIAS" -storepass:env AMANAH_ANDROID_KEY_PASSWORD | sha256sum | cut -d ' ' -f 1)"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RECEIPT" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           [[ "$actual" == "$expected" && -n "$actual" ]]
+          if [[ "$PACKAGE_RELEASE" == "true" ]]; then
+            pinned="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/.github/amanah-android-signing.sha256")"
+            [[ "$actual" == "$pinned" ]] || { echo "The signing certificate is not the pinned foundation certificate. Refusing release."; exit 1; }
+          fi
           ! grep -qi 'CN=Android Debug' "$RECEIPT"
           "$tools_dir/aapt" dump badging "$APK" > "$RUNNER_TEMP/amanah-apk-badging.txt"
           grep -q "package: name='id.yayasanamanahummah.amanah_smart'" "$RUNNER_TEMP/amanah-apk-badging.txt"
@@ -142,7 +146,30 @@ jobs:
         with:
           name: amanah-smart-signed-release
           path: release-output
-      - name: Publish direct APK download after signature and antivirus checks
+      - name: Verify installation and launch on Android emulator
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-output
+          sha256sum --check SHA256SUMS.txt
+          : "${ANDROID_HOME:?Android SDK not available}"
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name amanah-pilot-test --package "system-images;android-35;google_apis;x86_64"
+          emulator -avd amanah-pilot-test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/amanah-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 300 bash -c 'until [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true)" == 1 ]]; do sleep 5; done'
+          adb shell input keyevent 82 || true
+          adb install -r amanah-smart-release.apk | tee installation.txt
+          grep -Fx Success installation.txt
+          adb shell am start -W -n id.yayasanamanahummah.amanah_smart/.MainActivity | tee -a installation.txt
+          grep -F 'Status: ok' installation.txt
+          sleep 5
+          adb shell pidof id.yayasanamanahummah.amanah_smart >/dev/null
+          echo "Android API 35 emulator installation and launch succeeded." | tee -a installation.txt
+      - name: Publish direct APK download after signature, antivirus and installation checks
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -156,4 +183,4 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Amanah Smart Android — Uji coba resmi" \
             --notes "APK release ditandatangani dengan kunci yayasan. Periksa SHA256SUMS.txt dan verification.txt. Pemindaian antivirus bukan jaminan keamanan mutlak. Uji pemasangan pada perangkat Android sebelum distribusi luas." \
-            amanah-smart-release.apk SHA256SUMS.txt verification.txt
+            amanah-smart-release.apk SHA256SUMS.txt verification.txt installation.txt
