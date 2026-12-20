@@ -87,22 +87,32 @@ jobs:
           cd "$RUNNER_TEMP/amanah_smart"
           flutter build apk --release --dart-define-from-file=firebase-defines.json
           APK="build/app/outputs/flutter-apk/app-release.apk"
-          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          [[ -x "$tools_dir/apksigner" && -x "$tools_dir/aapt" ]]
+          tools_dir=""
+          while IFS= read -r candidate; do
+            if [[ -x "$candidate/apksigner" && -x "$candidate/aapt" ]]; then
+              tools_dir="$candidate"
+              break
+            fi
+          done < <(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -Vr)
+          [[ -n "$tools_dir" ]] || { echo "Android SDK build tools not found"; exit 1; }
+          echo "Using Android SDK build tools: $tools_dir"
           mkdir -p "$GITHUB_WORKSPACE/release-output"
           RECEIPT="$GITHUB_WORKSPACE/release-output/verification.txt"
-          "$tools_dir/apksigner" verify --verbose --print-certs "$APK" > "$RECEIPT"
+          "$tools_dir/apksigner" verify --verbose --print-certs "$APK" | tee "$RECEIPT"
           expected="$(keytool -exportcert -keystore "$AMANAH_ANDROID_KEYSTORE_PATH" -alias "$AMANAH_ANDROID_KEY_ALIAS" -storepass:env AMANAH_ANDROID_KEY_PASSWORD | sha256sum | cut -d ' ' -f 1)"
-          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RECEIPT" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
-          [[ "$actual" == "$expected" && -n "$actual" ]]
+          actual="$(sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*//p' "$RECEIPT" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]:')"
+          echo "Expected certificate SHA-256: $expected"
+          echo "Actual certificate SHA-256: $actual"
+          [[ "$actual" == "$expected" && "$actual" =~ ^[0-9a-f]{64}$ ]] || { echo "Signer certificate verification failed"; exit 1; }
           if [[ "$PACKAGE_RELEASE" == "true" ]]; then
             pinned="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/.github/amanah-android-signing.sha256")"
             [[ "$actual" == "$pinned" ]] || { echo "The signing certificate is not the pinned foundation certificate. Refusing release."; exit 1; }
           fi
-          ! grep -qi 'CN=Android Debug' "$RECEIPT"
+          if grep -qi 'CN=Android Debug' "$RECEIPT"; then echo "Debug certificate found"; exit 1; fi
           "$tools_dir/aapt" dump badging "$APK" > "$RUNNER_TEMP/amanah-apk-badging.txt"
-          grep -q "package: name='id.yayasanamanahummah.amanah_smart'" "$RUNNER_TEMP/amanah-apk-badging.txt"
-          ! grep -q '^application-debuggable' "$RUNNER_TEMP/amanah-apk-badging.txt"
+          grep -E '^package:|^application-debuggable' "$RUNNER_TEMP/amanah-apk-badging.txt" || true
+          grep -Fq "package: name='id.yayasanamanahummah.amanah_smart'" "$RUNNER_TEMP/amanah-apk-badging.txt" || { echo "Unexpected application ID"; exit 1; }
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/amanah-apk-badging.txt"; then echo "Debuggable release is not allowed"; exit 1; fi
           printf '\nBuild commit: %s\nSigning certificate SHA-256: %s\n' "$GITHUB_SHA" "$actual" >> "$RECEIPT"
           if [[ "$PACKAGE_RELEASE" == "true" ]]; then
             cp "$APK" "$GITHUB_WORKSPACE/release-output/amanah-smart-release.apk"
