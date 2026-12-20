@@ -12,9 +12,8 @@ import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,websiteSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
-import {articlePath,articleId,archiveHref,dateIso,type EditorialItem} from './lib/editorial';
+import {articlePath,articleId,archiveHref,dateIso,inlineMediaPaths,type EditorialItem} from './lib/editorial';
 import {archiveDocument,homeEditorial} from './lib/newsViews';
-import {news} from './lib/content';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
 import {registerMediaStorage,mediaReferenceAllowed,type MediaBucket} from './lib/mediaStorage';
@@ -64,7 +63,7 @@ app.get('/',async c=>{
  // A short-lived browser cache and edge cache for anonymous HTML keep repeated reads light.
  let text=await res.text();const origin=new URL(c.req.url).origin;
  try{const items=await latestPosts(c.env);const editorial=String(await homeEditorial(items));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
- catch{/* Static official-source news stays available if Neon is temporarily asleep. */}
+ catch{/* The static page displays an empty feed if the database cannot be reached. */}
  text=text.replace('<!--canonical-home-->','<link rel="canonical" href="'+origin+'/">');
  const headers=new Headers(res.headers);headers.delete('content-length');headers.delete('content-encoding');headers.delete('etag');headers.set('Cache-Control','public, max-age=60');headers.set('X-Content-Type-Options','nosniff');
  return new Response(text,{status:res.status,headers});
@@ -78,9 +77,8 @@ app.on('GET',['/berita','/berita/'],async c=>{
   try{const sql=db(c.env),[rows,cats]=await Promise.all([
     sql`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' AND (${category}='' OR lower(p.category)=lower(${category})) AND (${q}='' OR strpos(lower(p.title||' '||p.summary||' '||p.category),lower(${q}))>0) ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT 13 OFFSET ${offset}`,
     sql`SELECT category FROM posts WHERE status='published' GROUP BY category ORDER BY category LIMIT 30`
-  ]);items=rows as EditorialItem[];categories=cats.map(r=>String(r.category));}catch{/* Official-source public news remains available. */}
+  ]);items=rows as EditorialItem[];categories=cats.map(r=>String(r.category));}catch{/* Never redirect to legacy content on a database failure. */}
  }
- if(!items.length&&page===1){items=news.filter(p=>(!category||p.category.toLowerCase()===category.toLowerCase())&&(!q||[p.title,p.summary,p.category].join(' ').toLowerCase().includes(q.toLowerCase())));}
  const site=await publicSettings(c.env),canonical=new URL(archiveHref(q,category,page),c.req.url).href;c.header('Cache-Control','public, max-age=60');return c.html(archiveDocument(site,items.slice(0,12),q,category,page,items.length>12&&page<100,canonical,categories));
 });
 app.on('GET',['/berita/:id','/berita/:id/'],async c=>{
@@ -345,6 +343,7 @@ app.get('/api/admin/posts/:id/preview',async c=>{
 });
 app.post('/api/admin/posts',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),category:limit(60),summary:limit(400),body:limit(12000),image_url:postImageSchema,image_alt:z.string().trim().max(220).optional(),seo_title:z.string().trim().max(70).optional(),seo_description:z.string().trim().max(160).optional(),status:z.enum(['draft','published'])}));if(!p.success)return error(c,'Konten tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM posts WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
  if(!await mediaReferenceAllowed(c.env,d.image_url,'news',d.school_id))return error(c,'Media berita bukan untuk unit ini.',403);
+ for(const path of inlineMediaPaths(d.body)){if(!await mediaReferenceAllowed(c.env,path,'news',d.school_id))return error(c,'Foto dalam artikel bukan untuk unit ini.',403);}
  await sql`INSERT INTO posts(id,school_id,title,category,summary,body,image_url,image_alt,status,seo_title,seo_description,published_at) VALUES(${id},${d.school_id},${d.title},${d.category},${d.summary},${d.body},${d.image_url||null},${d.image_alt||null},${d.status},${d.seo_title||null},${d.seo_description||null},CASE WHEN ${d.status}='published' THEN now() ELSE NULL END) ON CONFLICT(id) DO UPDATE SET school_id=excluded.school_id,title=excluded.title,category=excluded.category,summary=excluded.summary,body=excluded.body,image_url=excluded.image_url,image_alt=excluded.image_alt,status=excluded.status,seo_title=excluded.seo_title,seo_description=excluded.seo_description,published_at=COALESCE(posts.published_at,CASE WHEN posts.status='draft' AND excluded.status='published' THEN now() END),updated_at=now()`;await audit(sql,m,'post.save',id);if(d.status==='published')wakePush(c);return c.json({ok:true})});
 app.post('/api/admin/knowledge',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid().optional(),school_id:schoolId.nullable(),title:limit(160),body:limit(6000),source:url,published:z.boolean()}));if(!p.success)return error(c,'Pengetahuan tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=d.id||crypto.randomUUID();const old=d.id?await sql`SELECT school_id FROM knowledge WHERE id=${id}::uuid`:[];if(d.id&&(!old.length||!scoped(m,old[0].school_id)))return error(c,'Akses ditolak.',403);
  await sql`INSERT INTO knowledge(id,school_id,title,body,source,published) VALUES(${id},${d.school_id},${d.title},${d.body},${d.source||null},${d.published}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,source=excluded.source,published=excluded.published,updated_at=now()`;await audit(sql,m,'knowledge.save',id);return c.json({ok:true})});
