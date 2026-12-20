@@ -14,12 +14,12 @@ export function registerStudentAdmin(app:Hono<{Bindings:Env;Variables:{member:Me
  app.get(path,async c=>{
   const m=c.get('member'),school=c.req.query('school_id')||m.school_id||null;
   if(!scope(m,school))return err(c,'Akses unit ditolak.',403);
-  const q=(c.req.query('q')||'').trim().slice(0,100),page=Number(c.req.query('page')||1);
+  const q=(c.req.query('q')||'').trim().slice(0,100),page=Number(c.req.query('page')||1),archived=c.req.query('archived')==='true';
   if(!Number.isSafeInteger(page)||page<1||page>100000)return err(c,'Halaman tidak valid.');
   const sql=db(c.env);
   const [r]=await sql`WITH filtered AS (
    SELECT s.id,s.school_id,s.name,s.class_name,s.gender,s.nis,s.nisn,s.status,sc.name AS school_name FROM students s JOIN schools sc ON sc.id=s.school_id
-   WHERE (${school}::text IS NULL OR s.school_id=${school}) AND (${q}='' OR strpos(lower(concat_ws(' ',s.name,s.class_name,s.nis,s.nisn,sc.name)),lower(${q}))>0)
+   WHERE (${school}::text IS NULL OR s.school_id=${school}) AND (s.archived_at IS NOT NULL)=${archived} AND (${q}='' OR strpos(lower(concat_ws(' ',s.name,s.class_name,s.nis,s.nisn,sc.name)),lower(${q}))>0)
   ), paged AS (
    SELECT f.*,(SELECT a.id FROM media_assets a WHERE a.target_id=f.id AND a.school_id=f.school_id AND a.purpose='student_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id
    FROM filtered f ORDER BY f.class_name,f.name,f.id LIMIT 50 OFFSET ${(page-1)*50}
@@ -30,7 +30,7 @@ export function registerStudentAdmin(app:Hono<{Bindings:Env;Variables:{member:Me
  app.get(path+'/profile/:id',async c=>{
   const id=z.uuid().safeParse(c.req.param('id'));if(!id.success)return err(c,'Siswa tidak ditemukan.',404);
   const m=c.get('member'),sql=db(c.env),unit=m.school_id;
-  const [r]=await sql`SELECT id,school_id,name,class_name,status,nis,nisn,gender,birth_place,to_char(birth_date,'YYYY-MM-DD') AS birth_date,address,guardian_name,guardian_phone,guardian_relation,guardian_email,to_char(enrolled_on,'YYYY-MM-DD') AS enrolled_on FROM students WHERE id=${id.data}::uuid AND (${unit}::text IS NULL OR school_id=${unit})`;
+  const [r]=await sql`SELECT id,school_id,name,class_name,status,nis,nisn,gender,birth_place,to_char(birth_date,'YYYY-MM-DD') AS birth_date,address,guardian_name,guardian_phone,guardian_relation,guardian_email,to_char(enrolled_on,'YYYY-MM-DD') AS enrolled_on FROM students WHERE archived_at IS NULL AND id=${id.data}::uuid AND (${unit}::text IS NULL OR school_id=${unit})`;
   if(!r)return err(c,'Siswa tidak ditemukan.',404);return c.json({student:r});
  });
  app.post(path+'/profile',async c=>{
@@ -41,7 +41,7 @@ export function registerStudentAdmin(app:Hono<{Bindings:Env;Variables:{member:Me
   try{
    const [locked,result]=await sql.transaction([
     sql`SELECT id FROM schools WHERE id=${d.school_id} AND active=true FOR UPDATE`,
-    d.id?sql`UPDATE students SET name=${d.name},class_name=${d.class_name},status=${d.status},nis=nullif(${d.nis},''),nisn=nullif(${d.nisn},''),gender=nullif(${d.gender},''),birth_place=nullif(${d.birth_place},''),birth_date=nullif(${d.birth_date},'')::date,address=nullif(${d.address},''),guardian_name=nullif(${d.guardian_name},''),guardian_phone=nullif(${d.guardian_phone},''),guardian_relation=nullif(${d.guardian_relation},''),guardian_email=nullif(${d.guardian_email},''),enrolled_on=nullif(${d.enrolled_on},'')::date WHERE id=${sid}::uuid AND school_id=${d.school_id} AND EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id`:sql`INSERT INTO students(id,school_id,name,class_name,status,nis,nisn,gender,birth_place,birth_date,address,guardian_name,guardian_phone,guardian_relation,guardian_email,enrolled_on) SELECT ${sid}::uuid,${d.school_id},${d.name},${d.class_name},${d.status},nullif(${d.nis},''),nullif(${d.nisn},''),nullif(${d.gender},''),nullif(${d.birth_place},''),nullif(${d.birth_date},'')::date,nullif(${d.address},''),nullif(${d.guardian_name},''),nullif(${d.guardian_phone},''),nullif(${d.guardian_relation},''),nullif(${d.guardian_email},''),nullif(${d.enrolled_on},'')::date WHERE EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id`
+    d.id?sql`UPDATE students SET name=${d.name},class_name=${d.class_name},status=${d.status},nis=nullif(${d.nis},''),nisn=nullif(${d.nisn},''),gender=nullif(${d.gender},''),birth_place=nullif(${d.birth_place},''),birth_date=nullif(${d.birth_date},'')::date,address=nullif(${d.address},''),guardian_name=nullif(${d.guardian_name},''),guardian_phone=nullif(${d.guardian_phone},''),guardian_relation=nullif(${d.guardian_relation},''),guardian_email=nullif(${d.guardian_email},''),enrolled_on=nullif(${d.enrolled_on},'')::date WHERE archived_at IS NULL AND id=${sid}::uuid AND school_id=${d.school_id} AND EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id`:sql`INSERT INTO students(id,school_id,name,class_name,status,nis,nisn,gender,birth_place,birth_date,address,guardian_name,guardian_phone,guardian_relation,guardian_email,enrolled_on) SELECT ${sid}::uuid,${d.school_id},${d.name},${d.class_name},${d.status},nullif(${d.nis},''),nullif(${d.nisn},''),nullif(${d.gender},''),nullif(${d.birth_place},''),nullif(${d.birth_date},'')::date,nullif(${d.address},''),nullif(${d.guardian_name},''),nullif(${d.guardian_phone},''),nullif(${d.guardian_relation},''),nullif(${d.guardian_email},''),nullif(${d.enrolled_on},'')::date WHERE EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id`
    ]);
    if(!locked.length)return err(c,'Unit pendidikan tidak aktif atau tidak ditemukan.',409);
    if(!result.length)return err(c,'Siswa tidak ditemukan.',404);

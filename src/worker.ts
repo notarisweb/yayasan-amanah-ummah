@@ -1,6 +1,7 @@
 import {Hono} from 'hono';
 import {staffImportPayload,staffSchema,sameStaffIdentity,normalizeStaffUnit,tidyStaff,type StaffImportRow} from './lib/staffImport';
 import {staffTemplateBase64} from './lib/staffTemplate';
+import {registerPeopleBulk} from './lib/peopleBulk';
 import {registerStudentAdmin} from './lib/studentAdmin';
 import {bodyLimit} from 'hono/body-limit';
 import {neon} from '@neondatabase/serverless';
@@ -201,8 +202,8 @@ app.get('/api/admin/dashboard',async c=>{
  const sql=db(c.env),m=c.get('member'),id=m.school_id;
  const [units,staff,students,posts,kb,cycles,applications,pages,settings]=await Promise.all([
  sql`SELECT * FROM schools WHERE (${id}::text IS NULL OR id=${id}) ORDER BY name`,
- sql`SELECT e.id,e.school_id,e.name,e.position,e.status,e.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=e.id AND a.school_id=e.school_id AND a.purpose='employee_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM employees e WHERE (${id}::text IS NULL OR e.school_id=${id}) ORDER BY e.created_at DESC LIMIT 200`,
- sql`SELECT s.id,s.school_id,s.name,s.class_name,s.status,s.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=s.id AND a.school_id=s.school_id AND a.purpose='student_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM students s WHERE (${id}::text IS NULL OR s.school_id=${id}) ORDER BY s.created_at DESC LIMIT 200`,
+ sql`SELECT e.id,e.school_id,e.name,e.position,e.status,e.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=e.id AND a.school_id=e.school_id AND a.purpose='employee_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM employees e WHERE e.archived_at IS NULL AND (${id}::text IS NULL OR e.school_id=${id}) ORDER BY e.created_at DESC LIMIT 200`,
+ sql`SELECT s.id,s.school_id,s.name,s.class_name,s.status,s.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=s.id AND a.school_id=s.school_id AND a.purpose='student_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM students s WHERE s.archived_at IS NULL AND (${id}::text IS NULL OR s.school_id=${id}) ORDER BY s.created_at DESC LIMIT 200`,
  sql`SELECT * FROM posts WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY updated_at DESC LIMIT 100`,
  sql`SELECT * FROM knowledge WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY updated_at DESC LIMIT 100`,
  sql`SELECT * FROM admission_cycles WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY opens_on DESC LIMIT 100`,
@@ -218,14 +219,14 @@ app.post('/api/admin/schools',async c=>{const m=c.get('member');if(m.role!=='fou
 app.get('/api/admin/people/employees',async c=>{
  const m=c.get('member'),school=c.req.query('school_id')||m.school_id||null;
  if(!scoped(m,school))return error(c,'Akses unit ditolak.',403);
- const query=(c.req.query('q')||'').trim().slice(0,100);
+ const query=(c.req.query('q')||'').trim().slice(0,100),archived=c.req.query('archived')==='true';
  const page=Number(c.req.query('page')||1);
  if(!Number.isSafeInteger(page)||page<1||page>100000)return error(c,'Halaman tidak valid.');
  const sql=db(c.env);
  const [result]=await sql`WITH filtered AS (
  SELECT e.id,e.school_id,e.name,e.position,e.nip,e.gender,e.status,e.created_at,s.name AS school_name
  FROM employees e JOIN schools s ON s.id=e.school_id
- WHERE (${school}::text IS NULL OR e.school_id=${school}) AND
+ WHERE (${school}::text IS NULL OR e.school_id=${school}) AND (e.archived_at IS NOT NULL)=${archived} AND
  (${query}='' OR strpos(lower(concat_ws(' ',e.name,e.position,e.nip,s.name)),lower(${query}))>0)
  ), paged AS (
  SELECT f.*,(SELECT a.id FROM media_assets a WHERE a.target_id=f.id AND a.school_id=f.school_id AND a.purpose='employee_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id
@@ -241,7 +242,7 @@ app.get('/api/admin/people/employees/template',c=>{
 app.get('/api/admin/people/employees/profile/:id',async c=>{
  const id=z.uuid().safeParse(c.req.param('id'));if(!id.success)return error(c,'Karyawan tidak ditemukan.',404);
  const m=c.get('member'),unit=m.school_id,sql=db(c.env);
- const [r]=await sql`SELECT id,school_id,name,position,status,nip,gender,birth_place,to_char(birth_date,'YYYY-MM-DD') AS birth_date,address,whatsapp,email FROM employees WHERE id=${id.data}::uuid AND (${unit}::text IS NULL OR school_id=${unit})`;
+ const [r]=await sql`SELECT id,school_id,name,position,status,nip,gender,birth_place,to_char(birth_date,'YYYY-MM-DD') AS birth_date,address,whatsapp,email FROM employees WHERE archived_at IS NULL AND id=${id.data}::uuid AND (${unit}::text IS NULL OR school_id=${unit})`;
  if(!r)return error(c,'Karyawan tidak ditemukan.',404);return c.json({employee:r});
 });
 app.post('/api/admin/people/employees/profile',async c=>{
@@ -254,7 +255,7 @@ app.post('/api/admin/people/employees/profile',async c=>{
    sql`SELECT id FROM schools WHERE id=${d.school_id} AND active=true FOR UPDATE`,
    d.id?sql`WITH changed AS (
     UPDATE employees SET name=${name},position=${position},status=${d.status},nip=nullif(${d.nip},''),gender=nullif(${d.gender},''),birth_place=nullif(${d.birth_place},''),birth_date=nullif(${d.birth_date},'')::date,address=nullif(${d.address},''),whatsapp=nullif(${d.whatsapp},''),email=nullif(${d.email},'')
-    WHERE id=${eid}::uuid AND school_id=${d.school_id} AND EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id
+    WHERE archived_at IS NULL AND id=${eid}::uuid AND school_id=${d.school_id} AND EXISTS(SELECT 1 FROM schools WHERE id=${d.school_id} AND active=true) RETURNING id
    ), logged AS (INSERT INTO audit_log(actor,action,target) SELECT ${m.userId},'employee.profile.update',id::text FROM changed) SELECT id FROM changed`:
    sql`WITH changed AS (
     INSERT INTO employees(id,school_id,name,position,status,nip,gender,birth_place,birth_date,address,whatsapp,email)
@@ -310,6 +311,7 @@ app.post('/api/admin/people/employees/import',async c=>{
  const added=new Set(result.map(x=>Number(x.row)));return c.json({ready:0,inserted:added.size,skipped:p.data.rows.filter(r=>!added.has(r.row)).map(r=>r.row)},201);
 });
 registerStudentAdmin(app);
+registerPeopleBulk(app);
 app.post('/api/admin/people/:kind',async c=>{const m=c.get('member'),kind=c.req.param('kind');const p=await data(c,z.object({school_id:schoolId,name:limit(100),detail:limit(100),status:z.enum(['aktif','nonaktif']).default('aktif')}));if(!p.success)return error(c,'Data tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env),id=crypto.randomUUID();
  if(kind==='employees')await sql`INSERT INTO employees(id,school_id,name,position,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;
  else if(kind==='students')await sql`INSERT INTO students(id,school_id,name,class_name,status) VALUES(${id},${d.school_id},${d.name},${d.detail},${d.status})`;else return error(c,'Tipe tidak valid.',404);

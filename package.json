@@ -17,6 +17,7 @@
     "@neondatabase/serverless": "^1.0.2",
     "astro": "6.4.8",
     "better-auth": "^1.7.0",
+    "fflate": "0.8.4",
     "hono": "^4.11.0",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",
