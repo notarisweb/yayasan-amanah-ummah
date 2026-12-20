@@ -12,6 +12,7 @@ import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
 import {defaultSettings,readSettings,websiteSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
+import {countArticleView} from './lib/articleViews';
 import {approvedComments,registerPublicNewsComments,registerAdminNewsComments,tagsSchema} from './lib/newsEngagement';
 import {articlePath,articleId,archiveHref,dateIso,inlineMediaPaths,type EditorialItem} from './lib/editorial';
 import {archiveDocument,homeEditorial} from './lib/newsViews';
@@ -57,7 +58,7 @@ async function latestPosts(e:Env,limit=12):Promise<EditorialItem[]>{
  return await db(e)`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.tags,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT ${limit}` as EditorialItem[];
 }
 app.get('/api/public/posts',async c=>c.json({posts:await latestPosts(c.env,30)}));
-async function getPublishedPost(e:Env,id:string){if(!e.DATABASE_URL||!z.uuid().safeParse(id).success)return null;const rows=await db(e)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,p.tags,p.comments_enabled,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND p.status='published'`;return (rows[0] as Article|undefined)||null}
+async function getPublishedPost(e:Env,id:string){if(!e.DATABASE_URL||!z.uuid().safeParse(id).success)return null;const rows=await db(e)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,p.tags,p.comments_enabled,p.view_count::text AS view_count,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND p.status='published'`;return (rows[0] as Article|undefined)||null}
 app.get('/api/public/posts/:id',async c=>{const post=await getPublishedPost(c.env,articleId(c.req.param('id')||'')||'');return post?c.json({post}):error(c,'Berita tidak ditemukan.',404)});
 app.get('/',async c=>{
  const res=await c.env.ASSETS.fetch(c.req.raw);if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return res;
@@ -86,7 +87,7 @@ app.on('GET',['/berita/:id','/berita/:id/'],async c=>{
  const post=await getPublishedPost(c.env,articleId(c.req.param('id')||'')||'');
  if(!post)return c.html('<!doctype html><html lang="id"><title>Berita tidak ditemukan</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/article.css"><main class="wrap article"><h1>Berita tidak ditemukan.</h1><a href="/berita/">Kembali ke berita yayasan</a></main></html>',404);
  const path=articlePath(post);if(new URL(c.req.url).pathname!==path)return c.redirect(path,301);
- const [site,related,comments]=await Promise.all([publicSettings(c.env),latestPosts(c.env,7).catch(()=>[]),approvedComments(c.env,post.id).catch(()=>null)]);const canonical=new URL(path,c.req.url).href;const feedback=c.req.query('komentar')||'';
+ const [site,related,comments,view]=await Promise.all([publicSettings(c.env),latestPosts(c.env,7).catch(()=>[]),approvedComments(c.env,post.id).catch(()=>null),countArticleView(c.env,c.req.raw,post.id).catch(()=>null)]);if(view){post.view_count=view.count;c.header('Set-Cookie',view.cookie)}const canonical=new URL(path,c.req.url).href;const feedback=c.req.query('komentar')||'';
  c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');c.header('Cache-Control','private, no-store');
  c.header('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; script-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
  return c.html(articleDocument(post,site,canonical,related.filter(p=>p.id!==post.id).slice(0,5),false,comments,feedback));
@@ -336,7 +337,7 @@ app.all('/api/admin/donations/*',c=>error(c,'Pengelolaan donasi dipindahkan ke w
 app.all('/api/public/donations/*',c=>error(c,'Pembayaran dipindahkan ke website crowdfunding.',410));
 app.get('/api/admin/posts/:id/preview',async c=>{
  const id=articleId(c.req.param('id')||''),m=c.get('member');if(!id)return error(c,'Berita tidak ditemukan.',404);
- const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,p.tags,p.comments_enabled,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;
+ const rows=await db(c.env)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,p.tags,p.comments_enabled,p.view_count::text AS view_count,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND (${m.role}='foundation_admin' OR p.school_id=${m.school_id})`;
  if(!rows.length)return error(c,'Berita tidak ditemukan.',404);
  const post=rows[0] as Article,site=await getSettings(c.env);c.header('Cache-Control','private, no-store');c.header('X-Robots-Tag','noindex, nofollow');
  c.header('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; script-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
