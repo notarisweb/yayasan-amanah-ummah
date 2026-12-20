@@ -73,8 +73,19 @@ export async function sendPendingPush(e:Env,limit=24){
  }));
  return {processed,configured:true};
 }
+// Retry a transient failure before waiting for the next scheduled drain. The
+// database lease in sendPendingPush protects jobs already claimed by a worker.
+// Never log exceptions: upstream errors can contain device or credential data.
+export async function runPushWake(e:Env,process:typeof sendPendingPush=sendPendingPush){
+ try{return await process(e)}
+ catch{
+  console.warn('Amanah push drain failed; retrying once');
+  try{return await process(e)}
+  catch{console.warn('Amanah push drain deferred; pending jobs remain retryable');return undefined}
+ }
+}
 export function wakePush(c:any){
  if(!pushConfigured(c.env))return;
  // DB writes succeed independently of push delivery; failure leaves a retryable job.
- try{c.executionCtx.waitUntil(sendPendingPush(c.env).catch(()=>undefined))}catch{/* Local test runner has no execution context. */}
+ try{c.executionCtx.waitUntil(runPushWake(c.env))}catch{/* Local test runner has no execution context. */}
 }
