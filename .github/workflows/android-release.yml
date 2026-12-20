@@ -1,0 +1,131 @@
+name: Validate and package Amanah Smart Android release
+on:
+  push:
+    branches: [android-release-prep, main]
+    paths: ['.github/workflows/android-release.yml', 'mobile/tools/configure_release.py']
+  workflow_dispatch:
+    inputs:
+      package_release:
+        description: 'Package an APK using the permanent foundation key (requires repository secrets)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: amanah-android-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PACKAGE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.package_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Flutter stable
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Create Android project and copy source
+        run: |
+          flutter config --no-analytics
+          flutter create --platforms android --org id.yayasanamanahummah --project-name amanah_smart --no-pub "$RUNNER_TEMP/amanah_smart"
+          cp -r mobile/lib/. "$RUNNER_TEMP/amanah_smart/lib/"
+          cp mobile/android_overlay/MainActivity.kt "$RUNNER_TEMP/amanah_smart/android/app/src/main/kotlin/id/yayasanamanahummah/amanah_smart/MainActivity.kt"
+          rm -f "$RUNNER_TEMP/amanah_smart/test/widget_test.dart"
+          cp -r mobile/test/. "$RUNNER_TEMP/amanah_smart/test/"
+          cp mobile/pubspec.yaml mobile/analysis_options.yaml "$RUNNER_TEMP/amanah_smart/"
+          python3 mobile/tools/configure_firebase.py "$RUNNER_TEMP/amanah_smart"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'amanah_smart/android/app/src/main/AndroidManifest.xml'
+          s=p.read_text()
+          if 'android.permission.INTERNET' not in s:
+              s=s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',1)
+          s=s.replace('android:label="amanah_smart"','android:label="Amanah Smart" android:allowBackup="false" android:usesCleartextTraffic="false"')
+          s=s.replace('<application', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application',1)
+          s=s.replace('</application>', '<receiver android:name=".TeachingAlarmReceiver" android:exported="false"/>\n        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>\n        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>\n        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="amanah_updates"/>\n    </application>')
+          p.write_text(s)
+          PY
+      - name: Analyze and test
+        run: |
+          cd "$RUNNER_TEMP/amanah_smart"
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Validate signing configuration and build release
+        env:
+          AMANAH_ANDROID_KEYSTORE_B64: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_release && secrets.AMANAH_ANDROID_KEYSTORE_B64 || '' }}
+          AMANAH_ANDROID_KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_release && secrets.AMANAH_ANDROID_KEY_PASSWORD || '' }}
+          AMANAH_ANDROID_KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_release && secrets.AMANAH_ANDROID_KEY_ALIAS || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export AMANAH_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/amanah-release.p12"
+          trap 'rm -f "$AMANAH_ANDROID_KEYSTORE_PATH"' EXIT
+          if [[ "$PACKAGE_RELEASE" == "true" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "Permanent signing is allowed only on main"; exit 1; }
+            [[ -n "$AMANAH_ANDROID_KEYSTORE_B64" && -n "$AMANAH_ANDROID_KEY_PASSWORD" && -n "$AMANAH_ANDROID_KEY_ALIAS" ]] || { echo "Release signing secrets are missing"; exit 1; }
+            printf '%s' "$AMANAH_ANDROID_KEYSTORE_B64" | base64 --decode > "$AMANAH_ANDROID_KEYSTORE_PATH"
+          else
+            # Disposable key for CI validation only; never publish its APK.
+            export AMANAH_ANDROID_KEY_PASSWORD="$(openssl rand -hex 24)"
+            echo "::add-mask::$AMANAH_ANDROID_KEY_PASSWORD"
+            export AMANAH_ANDROID_KEY_ALIAS="ci-validation"
+            keytool -genkeypair -keystore "$AMANAH_ANDROID_KEYSTORE_PATH" -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 30 -alias "$AMANAH_ANDROID_KEY_ALIAS" -dname "CN=Amanah Smart CI Validation" -storepass:env AMANAH_ANDROID_KEY_PASSWORD -keypass:env AMANAH_ANDROID_KEY_PASSWORD
+            echo "Validation-only build. The resulting APK will not be distributed."
+          fi
+          unset AMANAH_ANDROID_KEYSTORE_B64
+          python3 "$GITHUB_WORKSPACE/mobile/tools/configure_release.py" "$RUNNER_TEMP/amanah_smart"
+          cd "$RUNNER_TEMP/amanah_smart"
+          flutter build apk --release --dart-define-from-file=firebase-defines.json
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          [[ -x "$tools_dir/apksigner" && -x "$tools_dir/aapt" ]]
+          mkdir -p "$GITHUB_WORKSPACE/release-output"
+          RECEIPT="$GITHUB_WORKSPACE/release-output/verification.txt"
+          "$tools_dir/apksigner" verify --verbose --print-certs "$APK" > "$RECEIPT"
+          expected="$(keytool -exportcert -keystore "$AMANAH_ANDROID_KEYSTORE_PATH" -alias "$AMANAH_ANDROID_KEY_ALIAS" -storepass:env AMANAH_ANDROID_KEY_PASSWORD | sha256sum | cut -d ' ' -f 1)"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RECEIPT" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          [[ "$actual" == "$expected" && -n "$actual" ]]
+          ! grep -qi 'CN=Android Debug' "$RECEIPT"
+          "$tools_dir/aapt" dump badging "$APK" > "$RUNNER_TEMP/amanah-apk-badging.txt"
+          grep -q "package: name='id.yayasanamanahummah.amanah_smart'" "$RUNNER_TEMP/amanah-apk-badging.txt"
+          ! grep -q '^application-debuggable' "$RUNNER_TEMP/amanah-apk-badging.txt"
+          printf '\nBuild commit: %s\nSigning certificate SHA-256: %s\n' "$GITHUB_SHA" "$actual" >> "$RECEIPT"
+          if [[ "$PACKAGE_RELEASE" == "true" ]]; then
+            cp "$APK" "$GITHUB_WORKSPACE/release-output/amanah-smart-release.apk"
+            cd "$GITHUB_WORKSPACE/release-output"
+            sha256sum amanah-smart-release.apk > SHA256SUMS.txt
+          fi
+      - name: Scan release APK locally on CI runner
+        if: env.PACKAGE_RELEASE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --stdout
+          clamscan --max-filesize=300M --max-scansize=600M --alert-exceeds-max=yes --infected release-output/amanah-smart-release.apk | tee -a release-output/verification.txt
+          echo "ClamAV signature scan completed without a detection; not a guarantee of safety." >> release-output/verification.txt
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE_RELEASE == 'true'
+        with:
+          name: amanah-smart-signed-release
+          path: release-output/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE_RELEASE != 'true'
+        with:
+          name: amanah-smart-release-validation-report
+          path: release-output/verification.txt
+          if-no-files-found: error
+          retention-days: 14
