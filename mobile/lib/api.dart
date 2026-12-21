@@ -12,10 +12,12 @@ class ApiError implements Exception {
 }
 class AmanahApi {
   final _storage = const FlutterSecureStorage();
+  final http.Client? _client;
+  AmanahApi({http.Client? client}):_client=client;
   String? _token;
   Future<bool> restore() async {
     _token = await _storage.read(key: 'amanah_session');
-    return _token != null;
+    return _token != null && _token!.isNotEmpty;
   }
   Future<void> clear() async {
     _token = null;
@@ -25,21 +27,25 @@ class AmanahApi {
     final url=Uri.parse('$origin$path');
     final headers=<String,String>{'Accept':'application/json','Content-Type':'application/json'};
     if(authenticated && _token!=null) headers['Authorization']='Bearer $_token';
-    final response=await (body==null?http.get(url,headers:headers):http.post(url,headers:headers,body:jsonEncode(body))).timeout(const Duration(seconds:25));
-    Map<String,dynamic> data;
-    try{data=Map<String,dynamic>.from(jsonDecode(response.body) as Map);}
-    catch(_){throw const ApiError('Layanan belum merespons dengan benar.',503);}
+    final response=await (body==null?(_client?.get(url,headers:headers)??http.get(url,headers:headers)):(_client?.post(url,headers:headers,body:jsonEncode(body))??http.post(url,headers:headers,body:jsonEncode(body)))).timeout(const Duration(seconds:25));
+    Map<String,dynamic>? data;
+    try{final decoded=jsonDecode(utf8.decode(response.bodyBytes));if(decoded is Map<String,dynamic>)data=decoded;}catch(_){}
     if(response.statusCode<200||response.statusCode>=300) {
-      throw ApiError(data['error']?.toString()??'Layanan tidak tersedia.',response.statusCode);
+      final status=response.statusCode;
+      // A proxy can return an empty or HTML error. Preserve HTTP status so a
+      // revoked session still returns the user to login.
+      final fallback=status==401?'Sesi berakhir. Silakan masuk kembali.':status==403?'Akses ditolak.':status==429?'Terlalu banyak permintaan. Coba kembali nanti.':'Layanan tidak tersedia.';
+      throw ApiError(data?['error']?.toString()??fallback,status);
     }
+    if(data==null)throw const ApiError('Layanan belum merespons dengan benar.',503);
     return data;
   }
   Future<void> login(String email,String password) async {
     final data=await request('/api/mobile/login',body:{'email':email.trim(),'password':password},authenticated:false);
     final token=data['token'];
     if(token is! String||token.isEmpty)throw const ApiError('Sesi belum dapat dibuat.',503);
-    _token=token;
     await _storage.write(key:'amanah_session',value:token);
+    _token=token;
   }
   Future<void> logout() async {
     try{await request('/api/mobile/logout',body:{});}finally{await clear();}

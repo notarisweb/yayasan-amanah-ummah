@@ -1,8 +1,8 @@
-# Amanah Smart Android (preview)
+# Amanah Smart Android
 Flutter native app, connected to the same Cloudflare Worker and Neon Postgres as the foundation website.
 Users are invited using Admin → Jadwal, Absensi & Aplikasi → Akun aplikasi. Activation link is one-use/24h.
 No public signup, no Gemini API key or server credential in the app. Access is revoked when the account or guardian relationship is disabled.
-The APK is a debug preview, not a signed Play Store release.
+The signed release APK is distributed via GitHub Releases after CI verification, antivirus scan, and emulator install/launch. It is not a Play Store release.
 
 ## Notifications
 - The notification center reads recent attendance events for linked children and published school/foundation posts (up to 100, 30 days); mark as read is per account.
@@ -23,3 +23,9 @@ Pull-to-refresh updates parent status and school news. Staff self-reported atten
 
 ## v0.6.0 — Scanner absensi QR
 Ketika unit sudah mengaktifkan kebijakan QR, guru/karyawan memindai kode sekolah yang berubah berkala, dengan GPS saat masuk/pulang. Setelah masuk terverifikasi, guru dapat memindai QR siswa pada kelas yang ditugaskan; petugas piket dapat mencatat kedatangan, siap dijemput, dan penjemputan setelah verifikasi manual. Server memvalidasi seluruh transisi, izin/cuti, sekolah, jadwal, dan duplikasi. Tidak ada pelacakan lokasi latar belakang. Kamera dan GPS perlu diuji langsung di HP.
+
+## v0.7.1 — Perbaikan stabilitas dan rilis
+- Penanganan respons API non-JSON, status sesi kedaluwarsa, dan Unicode.
+- Mencegah operasi dashboard bertumpuk; pengingat dan notifikasi jarak jauh diproses terpisah.
+- Tema graphite, silver, dan tombol oranye; perbaikan layout tanggal izin dan pesan error QR setelah refresh.
+- Build release menggunakan sertifikat yayasan yang sama. Uji biometrik, kamera, GPS, dan notifikasi di HP fisik tetap diperlukan sebelum penyebaran luas.

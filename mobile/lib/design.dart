@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const ink = Color(0xff352443);
-const accent = Color(0xff7756a8);
-const silver = Color(0xffd2d2da);
-const paper = Color(0xfff1f2f5);
-const dark = Color(0xff1d1b24);
-const secondaryText = Color(0xff65636f);
-const line = Color(0xffe1e2e8);
+const ink = Color(0xff292a2e);
+const actionOrange = Color(0xffedab55);
+const accent = Color(0xff98591b);
+const silver = Color(0xffdadadd);
+const paper = Color(0xfff1f2f4);
+const dark = Color(0xff202124);
+const secondaryText = Color(0xff62656a);
+const line = Color(0xffe1e2e5);
 
 ThemeData amanahTheme() {
   final colors = ColorScheme.fromSeed(
     seedColor: accent,
-    primary: ink,
-    onPrimary: Colors.white,
+    primary: actionOrange,
+    onPrimary: dark,
     secondary: accent,
     onSecondary: Colors.white,
     surface: Colors.white,
@@ -61,7 +62,7 @@ ThemeData amanahTheme() {
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(17), borderSide: const BorderSide(color: accent, width: 1.5)),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      backgroundColor: ink,foregroundColor: Colors.white,
+      backgroundColor: actionOrange,foregroundColor: dark,
       minimumSize: const Size(44, 52),padding: const EdgeInsets.symmetric(horizontal: 20,vertical: 13),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
       textStyle: const TextStyle(fontWeight: FontWeight.w800,fontSize: 14),
@@ -73,14 +74,14 @@ ThemeData amanahTheme() {
     )),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: accent)),
     navigationBarTheme: const NavigationBarThemeData(
-      backgroundColor: Colors.white,indicatorColor: Color(0xffe9e0f7),
+      backgroundColor: Colors.white,indicatorColor: Color(0xffffe7c4),
       height: 72, elevation: 0,
       labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
     ),
     dividerTheme: const DividerThemeData(color: line, thickness: 1),
     chipTheme: ChipThemeData(
-      backgroundColor: const Color(0xfff1edf7),
-      selectedColor: const Color(0xffe3d6f5),
+      backgroundColor: const Color(0xffeff0f2),
+      selectedColor: const Color(0xffffe3ba),
       side: const BorderSide(color: line),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
@@ -93,7 +94,7 @@ class BrandMark extends StatelessWidget {
   @override Widget build(BuildContext context)=>Container(
     width:size,height:size,
     decoration: BoxDecoration(
-      gradient:const LinearGradient(colors:[Color(0xffb29add),Color(0xffe0d9ed),Color(0xff8e66b5)],begin:Alignment.topLeft,end:Alignment.bottomRight),
+      gradient:const LinearGradient(colors:[Color(0xffffe0a8),Color(0xfff7bd71),Color(0xffdb9138)],begin:Alignment.topLeft,end:Alignment.bottomRight),
       borderRadius:BorderRadius.circular(size*.29),
     ),
     child:Icon(Icons.school_outlined,size:size*.59,color:dark),
@@ -107,12 +108,12 @@ class OrbitPainter extends CustomPainter {
     final c=Offset(size.width*.94,size.height*.14);
     final p=Paint()..style=PaintingStyle.stroke..strokeWidth=1;
     for(var i=0;i<7;i++){
-      p.color=Color.fromRGBO(196,162,255,i.isEven ? 0.17 : 0.08);
+      p.color=Color.fromRGBO(255,195,115,i.isEven ? 0.17 : 0.08);
       canvas.drawCircle(c,size.shortestSide*.34+i*18,p);
     }
-    final glow=Paint()..shader=const RadialGradient(colors:[Color(0x507b4ac9),Color(0x007b4ac9)]).createShader(Rect.fromCircle(center:c,radius:size.shortestSide*.70));
+    final glow=Paint()..shader=const RadialGradient(colors:[Color(0x50ecad55),Color(0x00ecad55)]).createShader(Rect.fromCircle(center:c,radius:size.shortestSide*.70));
     canvas.drawCircle(c,size.shortestSide*.70,glow);
-    final highlightLine=Paint()..color=const Color(0x60c7aaff)..strokeWidth=1.4..style=PaintingStyle.stroke;
+    final highlightLine=Paint()..color=const Color(0x60ffd08b)..strokeWidth=1.4..style=PaintingStyle.stroke;
     canvas.drawArc(Rect.fromCircle(center:c,radius:size.shortestSide*.52),1.18,1.72,false,highlightLine);
   }
   @override bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
@@ -126,8 +127,8 @@ class PremiumPanel extends StatelessWidget {
  @override Widget build(BuildContext context)=>Container(
    clipBehavior:Clip.antiAlias,
    decoration:BoxDecoration(borderRadius:BorderRadius.circular(radius),
-     gradient:const LinearGradient(colors:[Color(0xff181620),Color(0xff30273e),Color(0xff6d4a91)],begin:Alignment.topLeft,end:Alignment.bottomRight),
-     boxShadow:const [BoxShadow(color:Color(0x25221933),blurRadius:22,offset:Offset(0,10))]),
+     gradient:const LinearGradient(colors:[Color(0xff191a1d),Color(0xff303135),Color(0xff494a4f)],begin:Alignment.topLeft,end:Alignment.bottomRight),
+     boxShadow:const [BoxShadow(color:Color(0x25212124),blurRadius:22,offset:Offset(0,10))]),
    child:Stack(children:[
      const Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:OrbitPainter()))),
      Padding(padding:padding,child:child),
@@ -153,7 +154,7 @@ class IconTile extends StatelessWidget{
  final Color tint;
  final Color background;
  final double size;
- const IconTile({super.key,required this.icon,this.tint=ink,this.background=const Color(0xffeee9f7),this.size=46});
+ const IconTile({super.key,required this.icon,this.tint=ink,this.background=const Color(0xffeceef0),this.size=46});
  @override Widget build(BuildContext context)=>Container(width:size,height:size,decoration:BoxDecoration(color:background,borderRadius:BorderRadius.circular(size*.32)),child:Icon(icon,color:tint,size:size*.49));
 }
 class StatusTag extends StatelessWidget{

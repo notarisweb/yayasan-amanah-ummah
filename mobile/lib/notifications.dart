@@ -54,8 +54,9 @@ class NoticeService {
   }
   Future<int> enableLocal(List<Map<String,dynamic>> schedules)async{
     if(!await permission())throw const ApiError('Izinkan notifikasi Amanah Smart di pengaturan HP.',403);
-    await storage.write(key:'amanah_local_reminder',value:'yes');
-    return syncLocal(schedules);
+    final count=await _channel.invokeMethod<int>('schedule',reminderPlan(schedules,DateTime.now()))??0;
+    try{await storage.write(key:'amanah_local_reminder',value:'yes');}catch(_){await _channel.invokeMethod<void>('cancel');rethrow;}
+    return count;
   }
   Future<void> disableLocal()async{
     await storage.delete(key:'amanah_local_reminder');
@@ -129,8 +130,8 @@ class NoticeService {
     try{
       if(home['member']['role']=='teacher')await syncLocal(rows(home['schedules']));
       else await disableLocal();
-      if(home['pushConfigured']==true&&remoteBuildConfigured&&await remoteEnabled())await startRemote();
-    }catch(_){/* Never block home data if notifications are unavailable. */}
+    }catch(_){/* Local reminder failure must not block remote push. */}
+    try{if(home['pushConfigured']==true&&remoteBuildConfigured&&await remoteEnabled())await startRemote();}catch(_){/* Never block home data if notifications are unavailable. */}
   }
 }
 
@@ -174,7 +175,7 @@ class _NotificationPageState extends State<NotificationPage>{
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
       if(loading||busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
-      const PremiumPanel(child:Row(children:[Icon(Icons.notifications_active_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Pusat notifikasi',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Informasi penting dan pengingat jadwal.',style:TextStyle(color:Color(0xffe2daeb),fontSize:12))]))])),
+      const PremiumPanel(child:Row(children:[Icon(Icons.notifications_active_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Pusat notifikasi',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Informasi penting dan pengingat jadwal.',style:TextStyle(color:Color(0xffe1e2e5),fontSize:12))]))])),
       const SizedBox(height:20),
       const SectionHeading(title:'Pengaturan'),
       if(isTeacher)Card(child:Column(children:[

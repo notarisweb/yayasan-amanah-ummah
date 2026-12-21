@@ -54,14 +54,14 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage> {
     }catch(e){if(mounted)setState(()=>error=e is ApiError?e.message:'Permohonan belum tersimpan. Coba lagi.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget dateButton(String label,DateTime date,bool beginning)=>Expanded(child:OutlinedButton.icon(onPressed:busy?null:()=>pick(beginning),icon:const Icon(Icons.calendar_today_outlined,size:16),label:Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Column(children:[Text(label),Text(leaveDate(date),style:const TextStyle(fontWeight:FontWeight.bold))]))));
+  Widget dateButton(String label,DateTime date,bool beginning)=>Expanded(child:OutlinedButton(onPressed:busy?null:()=>pick(beginning),style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(vertical:10,horizontal:4)),child:Column(children:[const Icon(Icons.calendar_today_outlined,size:16),const SizedBox(height:4),Text(label),Text(leaveDate(date),textAlign:TextAlign.center,style:const TextStyle(fontSize:12,fontWeight:FontWeight.bold))])));
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Text(parent?'Izin siswa':'Izin & cuti')),
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
       if(loading||busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(success!=null)Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(success!))),
-      const PremiumPanel(child:Row(children:[Icon(Icons.assignment_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Perizinan online',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Kirim permohonan kepada administrator.',style:TextStyle(color:Color(0xffe2daeb),fontSize:12))]))])),
+      const PremiumPanel(child:Row(children:[Icon(Icons.assignment_outlined,color:silver,size:34),SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Perizinan online',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),SizedBox(height:5),Text('Kirim permohonan kepada administrator.',style:TextStyle(color:Color(0xffe1e2e5),fontSize:12))]))])),
       const SizedBox(height:20),
       const SectionHeading(title:'Ajukan permohonan'),
       const SizedBox(height:10),

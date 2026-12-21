@@ -23,26 +23,41 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver{
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&session&&!busy)refresh();}
  void update(VoidCallback fn){if(mounted)setState(fn);}
- Future<void> restore()async{try{session=await api.restore();if(session)await refresh();else await notices.clear();}catch(_){error='Sesi belum dapat dimuat. Coba masuk kembali.';}finally{update(()=>boot=false);}}
+ Future<void> restore()async{try{session=await api.restore();if(session){await refresh();}else{await notices.clear();}}catch(_){session=false;error='Sesi belum dapat dimuat. Coba masuk kembali.';}finally{update(()=>boot=false);}}
+ // Only one authenticated operation may change root state at a time.
  Future<void> refresh()async{
+  if(busy||!session)return;
   update(()=>busy=true);
+  try{await loadHome();}finally{update(()=>busy=false);}
+ }
+ Future<void> loadHome()async{
   try{final d=await api.home();update((){data=d;error=null;session=true;});await notices.sync(d);}
-  on ApiError catch(e){if(e.status==401||e.status==403){await notices.clear();await api.clear();update((){data=null;session=false;error=e.message;});}else{update(()=>error=e.message);}}
+  on ApiError catch(e){if(e.status==401||e.status==403){update((){data=null;session=false;error=e.message;});try{await notices.clear();}catch(_){}try{await api.clear();}catch(_){}}else{update(()=>error=e.message);}}
   catch(_){update(()=>error='Tidak dapat terhubung. Periksa koneksi internet.');}
-  finally{update(()=>busy=false);}
  }
  Future<void> login(String email,String password)async{
+  if(busy)return;
   update((){busy=true;error=null;});
-  try{await api.login(email,password);session=true;await refresh();}
+  try{await api.login(email,password);session=true;await loadHome();}
   catch(e){update(()=>error=e is ApiError?e.message:'Tidak dapat masuk. Periksa koneksi.');}
   finally{update(()=>busy=false);}
  }
- Future<void> logout()async{update(()=>busy=true);try{await notices.clear();await api.logout();}catch(_){}finally{update((){session=false;data=null;error=null;busy=false;});}}
- Future<void> mutate(Future<void> Function() run)async{update(()=>busy=true);try{await run();await refresh();}catch(e){update(()=>error=e is ApiError?e.message:'Gagal menyimpan. Coba lagi.');}finally{update(()=>busy=false);}}
+ Future<void> logout()async{
+  if(busy)return;
+  update(()=>busy=true);
+  try{try{await notices.clear();}catch(_){}await api.logout();}
+  catch(_){}finally{update((){session=false;data=null;error=null;busy=false;});}
+ }
+ Future<void> mutate(Future<void> Function() run)async{
+  if(busy||!session)return;
+  update(()=>busy=true);
+  try{await run();await loadHome();}on ApiError catch(e){if(e.status==401){await loadHome();}else{update(()=>error=e.message);}}catch(_){update(()=>error='Gagal menyimpan. Coba lagi.');}
+  finally{update(()=>busy=false);}
+ }
  @override Widget build(BuildContext context){
   if(boot)return const Scaffold(body:Center(child:CircularProgressIndicator()));
   if(data!=null)return Dashboard(data:data!,api:api,notices:notices,busy:busy,error:error,onRefresh:refresh,onLogout:logout,onMutate:mutate);
-  if(session)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off,size:48),Text(error??'Menyiapkan akun…'),FilledButton(onPressed:busy?null:refresh,child:const Text('Muat ulang')),TextButton(onPressed:logout,child:const Text('Keluar'))]))));
+  if(session)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off,size:48),Text(error??'Menyiapkan akun…'),FilledButton(onPressed:busy?null:refresh,child:const Text('Muat ulang')),TextButton(onPressed:busy?null:logout,child:const Text('Keluar'))]))));
   return LoginPage(busy:busy,error:error,onLogin:login);
  }
 }
@@ -66,11 +81,11 @@ class _LoginPageState extends State<LoginPage>{
          PremiumPanel(
            padding:const EdgeInsets.all(24),
            child:SizedBox(width:double.infinity,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-             const Row(children:[BrandMark(size:52),SizedBox(width:12),Expanded(child:Text('YAYASAN AMANAH UMMAH',style:TextStyle(color:Color(0xffded8e8),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.5)))]),
+             const Row(children:[BrandMark(size:52),SizedBox(width:12),Expanded(child:Text('YAYASAN AMANAH UMMAH',style:TextStyle(color:Color(0xffe7e7e9),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.5)))]),
              const SizedBox(height:29),
              Text('Amanah\nSmart',style:Theme.of(context).textTheme.headlineLarge?.copyWith(color:Colors.white,fontSize:39,height:1.02)),
              const SizedBox(height:12),
-             const Text('Portal pendidikan untuk guru, karyawan, dan wali murid.',style:TextStyle(color:Color(0xffe4e0ea),fontSize:14,height:1.45)),
+             const Text('Portal pendidikan untuk guru, karyawan, dan wali murid.',style:TextStyle(color:Color(0xffdfdfe2),fontSize:14,height:1.45)),
              const SizedBox(height:18),
              const Row(children:[Icon(Icons.lock_outline,color:silver,size:17),SizedBox(width:8),Expanded(child:Text('Akses dengan akun resmi',style:TextStyle(color:silver,fontSize:12,fontWeight:FontWeight.w700)))]),
            ])),
@@ -87,7 +102,7 @@ class _LoginPageState extends State<LoginPage>{
              const SizedBox(height:19),
              FilledButton(onPressed:widget.busy?null:()async{
                if(form.currentState!.validate()){await widget.onLogin(email.text,password.text);if(mounted)password.clear();}
-             },child:widget.busy?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Row(mainAxisAlignment:MainAxisAlignment.center,children:[Text('Masuk'),SizedBox(width:10),Icon(Icons.arrow_forward,size:18)])),
+             },child:widget.busy?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2,color:dark)):const Row(mainAxisAlignment:MainAxisAlignment.center,children:[Text('Masuk'),SizedBox(width:10),Icon(Icons.arrow_forward,size:18)])),
            ]))),
          ]))),
          TextButton.icon(onPressed:()=>launchUrl(Uri.parse('https://wa.me/6285700700135'),mode:LaunchMode.externalApplication),icon:const Icon(Icons.support_agent),label:const Text('Hubungi Humas')),
@@ -132,32 +147,32 @@ class _DashboardState extends State<Dashboard>{
    const months=['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
    return '${weekdays[dt.weekday]}, ${dt.day} ${months[dt.month]} ${dt.year}';
  }
- Color accentFor(int i)=>[const Color(0xff6d4698),const Color(0xff51495e),const Color(0xff8566ad),const Color(0xff434354)][i%4];
+ Color accentFor(int i)=>[const Color(0xff353639),const Color(0xff9a5b20),const Color(0xff424448),const Color(0xff28292c)][i%4];
  void jump(int index)=>setState(()=>page=index);
  void openNotifications()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationPage(api:widget.api,notices:widget.notices,home:widget.data)));
  void openHumas()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>HumasPage(api:widget.api)));
  void openLeave()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>LeaveRequestsPage(api:widget.api,home:widget.data)));
  Future<void> confirm(String title,Future<void> Function() action)async{
   final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Konfirmasi'),content:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Konfirmasi'))]));
-  if(ok==true&&mounted)await widget.onMutate(action);
+  if(ok==true&&mounted&&!widget.busy)await widget.onMutate(action);
  }
  Future<void> signOut()async{
    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Keluar dari akun?'),content:const Text('Anda perlu masuk kembali untuk melihat data pribadi.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Keluar'))]));
    if(ok==true&&mounted)await widget.onLogout();
  }
  Widget metric(String label,String value,IconData icon)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-   Row(children:[Icon(icon,color:silver,size:15),const SizedBox(width:6),Expanded(child:Text(label,style:const TextStyle(color:Color(0xffdfdbea),fontSize:11,fontWeight:FontWeight.w500)))]),
+   Row(children:[Icon(icon,color:silver,size:15),const SizedBox(width:6),Expanded(child:Text(label,style:const TextStyle(color:Color(0xffdedfe1),fontSize:11,fontWeight:FontWeight.w500)))]),
    const SizedBox(height:8),
    Text(value,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w800,letterSpacing:-.65,height:1.1),maxLines:2,overflow:TextOverflow.ellipsis),
  ]));
  Widget hero()=>PremiumPanel(
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[
-      Expanded(child:Text(dateName,style:const TextStyle(color:Color(0xffddd5e8),fontSize:12,fontWeight:FontWeight.w600))),
+      Expanded(child:Text(dateName,style:const TextStyle(color:Color(0xffdedfe1),fontSize:12,fontWeight:FontWeight.w600))),
       Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:const Color(0x3effffff),borderRadius:BorderRadius.circular(20)),child:Text(roleName,style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w700))),
     ]),
     const SizedBox(height:15),
-    const Text('Assalamu’alaikum,',style:TextStyle(fontSize:14,color:Color(0xffddd5e8))),
+    const Text('Assalamu’alaikum,',style:TextStyle(fontSize:14,color:Color(0xffdedfe1))),
     const SizedBox(height:5),
     Text(name,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.8,color:Colors.white,height:1.12),maxLines:2,overflow:TextOverflow.ellipsis),
     const SizedBox(height:20),
@@ -248,12 +263,12 @@ class _DashboardState extends State<Dashboard>{
    ])));
  }
  Widget scheduleCard(Map<String,dynamic> lesson)=>Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-   Container(width:80,padding:const EdgeInsets.symmetric(horizontal:7,vertical:13),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff32283f),Color(0xff634781)],begin:Alignment.topLeft,end:Alignment.bottomRight),borderRadius:BorderRadius.circular(16)),
+   Container(width:80,padding:const EdgeInsets.symmetric(horizontal:7,vertical:13),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff26272b),Color(0xff48494e)],begin:Alignment.topLeft,end:Alignment.bottomRight),borderRadius:BorderRadius.circular(16)),
      child:Column(children:[
        Text(lesson['starts_at']?.toString()??'—',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800,fontSize:17)),
        const SizedBox(height:3),
-       Text('s.d. ${lesson['ends_at']??'—'}',style:const TextStyle(color:Color(0xffe2d9ee),fontSize:11)),
-       const SizedBox(height:4),const Text('WIB',style:TextStyle(color:Color(0xffdfd6ec),fontSize:9,fontWeight:FontWeight.w600)),
+       Text('s.d. ${lesson['ends_at']??'—'}',style:const TextStyle(color:Color(0xffe4e4e7),fontSize:11)),
+       const SizedBox(height:4),const Text('WIB',style:TextStyle(color:Color(0xffdddddf),fontSize:9,fontWeight:FontWeight.w600)),
      ]),
    ),
    const SizedBox(width:14),
@@ -319,7 +334,7 @@ class _DashboardState extends State<Dashboard>{
        const SizedBox(height:12),
        const Text('Jadwal pelajaran',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.6)),
        const SizedBox(height:4),
-       Text('${weekdays[selected]} · ${filtered.length} pelajaran',style:const TextStyle(color:Color(0xffe2daeb))),
+       Text('${weekdays[selected]} · ${filtered.length} pelajaran',style:const TextStyle(color:Color(0xffe1e2e5))),
      ])),
      const SizedBox(height:19),
      SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
@@ -337,7 +352,7 @@ class _DashboardState extends State<Dashboard>{
      PremiumPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        const Icon(Icons.campaign_outlined,color:silver,size:29),const SizedBox(height:12),
        const Text('Informasi yayasan',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.6)),
-       const SizedBox(height:4),const Text('Pengumuman resmi dari sekolah dan yayasan.',style:TextStyle(color:Color(0xffe2daeb))),
+       const SizedBox(height:4),const Text('Pengumuman resmi dari sekolah dan yayasan.',style:TextStyle(color:Color(0xffe1e2e5))),
      ])),
      const SizedBox(height:20),
      const SectionHeading(title:'Informasi terbaru'),
@@ -357,7 +372,7 @@ class _DashboardState extends State<Dashboard>{
      const Icon(Icons.assignment_outlined,color:silver,size:32),const SizedBox(height:13),
      Text(parent?'Perizinan siswa':'Izin dan cuti',style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.6)),
      const SizedBox(height:8),
-     const Text('Ajukan permohonan dan pantau keputusan administrator.',style:TextStyle(color:Color(0xffe2daeb))),
+     const Text('Ajukan permohonan dan pantau keputusan administrator.',style:TextStyle(color:Color(0xffe1e2e5))),
    ])),
    const SizedBox(height:20),
    Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -382,7 +397,7 @@ class _DashboardState extends State<Dashboard>{
            const PopupMenuItem(value:'humas',child:ListTile(dense:true,leading:Icon(Icons.auto_awesome_outlined),title:Text('Humas AI'))),
            PopupMenuItem(value:'logout',enabled:!widget.busy,child:const ListTile(dense:true,leading:Icon(Icons.logout),title:Text('Keluar'))),
          ],
-         icon:const CircleAvatar(radius:18,backgroundColor:Color(0xffe4dced),foregroundColor:ink,child:Icon(Icons.person_outline,size:20)),
+         icon:const CircleAvatar(radius:18,backgroundColor:Color(0xffffe4bf),foregroundColor:ink,child:Icon(Icons.person_outline,size:20)),
        ),
        const SizedBox(width:6),
      ],
@@ -437,7 +452,7 @@ class _HumasPageState extends State<HumasPage> {
         const BrandMark(size:44),const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('Asisten Amanah Ummah',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,fontSize:16)),
-          const SizedBox(height:4),const Text('Informasi publik yayasan dan sekolah.',style:TextStyle(color:Color(0xffe2daeb),fontSize:12)),
+          const SizedBox(height:4),const Text('Informasi publik yayasan dan sekolah.',style:TextStyle(color:Color(0xffe1e2e5),fontSize:12)),
         ])),
       ]))),
       const Padding(padding:EdgeInsets.fromLTRB(20,4,20,6),child:Text('Jangan masukkan data pribadi. Jawaban AI dapat keliru.',style:TextStyle(color:secondaryText,fontSize:11))),
@@ -448,7 +463,7 @@ class _HumasPageState extends State<HumasPage> {
       if(busy)const LinearProgressIndicator(),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Row(children:[
         Expanded(child:TextField(controller:input,maxLength:600,textInputAction:TextInputAction.send,onSubmitted:(_)=>send(),decoration:const InputDecoration(hintText:'Tulis pertanyaan Anda…',counterText:''))),
-        const SizedBox(width:8),IconButton.filled(onPressed:busy?null:send,tooltip:'Kirim',style:IconButton.styleFrom(backgroundColor:ink,foregroundColor:Colors.white,minimumSize:const Size(48,48)),icon:const Icon(Icons.send_rounded,size:21)),
+        const SizedBox(width:8),IconButton.filled(onPressed:busy?null:send,tooltip:'Kirim',style:IconButton.styleFrom(backgroundColor:actionOrange,foregroundColor:dark,minimumSize:const Size(48,48)),icon:const Icon(Icons.send_rounded,size:21)),
       ])),
     ])),
   );

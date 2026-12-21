@@ -52,7 +52,7 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
    var hasKey=false;String? code;
    if(dev is Map&&dev['id'] is String){try{hasKey=await StaffBiometrics.hasKey(dev['id'] as String);if(hasKey&&dev['status']=='pending')code=await StaffBiometrics.pairingCode(dev['id'] as String);}catch(_){/* unsupported/old platform */}}
    if(!mounted)return;
-   setState((){access=a;localKeyPresent=hasKey;localPairingCode=code;if(!availableQrModes(access).contains(mode))mode=null;});
+   setState((){access=a;error=null;localKeyPresent=hasKey;localPairingCode=code;if(!availableQrModes(access).contains(mode))mode=null;});
   }
   catch(e){if(mounted)setState((){error=e is ApiError?e.message:'Status absensi belum dapat dimuat.';access=null;});}
   finally{if(mounted)setState(()=>loading=false);}
@@ -115,7 +115,7 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
  @override Widget build(BuildContext context){
   final modes=availableQrModes(access),blocked=access?['on_leave']==true;
   return Scaffold(appBar:AppBar(title:const Text('Absensi QR Code'),actions:[IconButton(tooltip:'Muat ulang status',onPressed:busy||loading||scanning?null:load,icon:const Icon(Icons.refresh))]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
-   PremiumPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.qr_code_scanner_rounded,color:silver,size:35),const SizedBox(height:12),const Text('Absensi terverifikasi',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w800)),const SizedBox(height:6),Text(blocked?'Cuti / izin disetujui. Scanner siswa terkunci.':access?['checked_in']==true?'Sudah absen masuk. Pilih mode sesuai penugasan.':access?['last_event']=='check_out'?'Sudah absen pulang. Scanner siswa terkunci.':'Absen masuk dahulu untuk membuka scanner siswa.',style:const TextStyle(color:Color(0xffe2daeb)))])),
+   PremiumPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.qr_code_scanner_rounded,color:silver,size:35),const SizedBox(height:12),const Text('Absensi terverifikasi',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w800)),const SizedBox(height:6),Text(blocked?'Cuti / izin disetujui. Scanner siswa terkunci.':access?['checked_in']==true?'Sudah absen masuk. Pilih mode sesuai penugasan.':access?['last_event']=='check_out'?'Sudah absen pulang. Scanner siswa terkunci.':'Absen masuk dahulu untuk membuka scanner siswa.',style:const TextStyle(color:Color(0xffe1e2e5)))])),
    const SizedBox(height:18),
    if(loading||busy)const LinearProgressIndicator(),
    if(error!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(children:[const Icon(Icons.error_outline,color:Colors.red),const SizedBox(width:10),Expanded(child:Text(error!,style:const TextStyle(color:dark)))])))],
