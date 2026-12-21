@@ -1,5 +1,5 @@
 name: amanah_smart
-description: Amanah Smart - aplikasi pendidikan Yayasan Amanah Ummah
+description: Amanah Smart - aplikasi pendidikan dan absensi Yayasan Amanah Ummah
 publish_to: none
 version: 0.7.2+9
 environment:

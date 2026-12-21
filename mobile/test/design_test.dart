@@ -63,8 +63,11 @@ void main(){
     expect(find.text('Absensi saya'),findsOneWidget);
     expect(find.text('Scan QR Siswa'),findsWidgets);
     expect(find.text('Absen Saya'),findsOneWidget);
-    await tester.ensureVisible(find.text('Catat masuk kerja'));
-    await tester.tap(find.text('Catat masuk kerja'));
+    final clockIn=find.widgetWithText(FilledButton,'Catat masuk kerja');
+    await Scrollable.ensureVisible(tester.element(clockIn),alignment:0.5);
+    await tester.pumpAndSettle();
+    expect(clockIn.hitTestable(),findsOneWidget);
+    await tester.tap(clockIn);
     await tester.pumpAndSettle();
     expect(find.text('Laporkan bahwa Anda telah masuk kerja?'),findsOneWidget);
     expect(mutations,0);
