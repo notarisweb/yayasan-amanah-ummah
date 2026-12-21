@@ -17,9 +17,9 @@ function Card({c,home=false}:{c:Campaign;home?:boolean}){
     <a className="donation-card-action" href={base+'/campaign/'+encodeURIComponent(c.slug)}>
       <div className="donation-card-media">
         {!bad&&src?<>{home&&<img className="donation-cover-ambient" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>}<img className="donation-cover" src={src} alt={c.title} loading="lazy" decoding="async" onError={onImageError}/></>:<div className="donation-image-fallback"><HeartHandshake size={48}/></div>}
-        <span className={'donation-tag '+(c.status==='closed'?'ended':'')}>{c.status==='closed'?'Berakhir':c.category}</span>
       </div>
       <div className="donation-card-copy">
+        <span className={'donation-tag '+(c.status==='closed'?'ended':'')}>{c.status==='closed'?'Berakhir':c.category}</span>
         <h3 title={c.title}>{c.title}</h3>
         <p>{c.summary}</p>
         <div className="donation-progress" role="progressbar" aria-label="Progres donasi" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{width:progress+'%'}}/></div>

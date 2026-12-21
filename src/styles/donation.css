@@ -13,8 +13,8 @@
 body:not(.admin-body) .donation-home .donation-card-media{aspect-ratio:1.9;background:#e9ecef;isolation:isolate}
 .donation-home .donation-card-media .donation-cover-ambient{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(22px) saturate(.8);transform:scale(1.2);opacity:.78;pointer-events:none}
 .donation-home .donation-card-media .donation-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;z-index:1}
-body:not(.admin-body) .donation-home .donation-tag{z-index:2;top:10px;left:10px;border-radius:6px;background:#fff;color:#3b3e42;font-size:11px;line-height:1.3;padding:6px 9px;box-shadow:0 2px 9px #14141418}
-body:not(.admin-body) .donation-home .donation-tag.ended{background:#f1f1f2;color:#585b60}
+body:not(.admin-body) .donation-card-copy .donation-tag{position:static;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;border-radius:6px;background:#f3f4f5;color:#3b3e42;font-size:11px;line-height:1.3;padding:4px 8px;margin:0 0 6px;box-shadow:none}
+body:not(.admin-body) .donation-card-copy .donation-tag.ended{background:#f1f1f2;color:#585b60}
 .donation-home .donation-card-copy{padding:14px 16px 12px}
 .donation-home .donation-card-copy h3{font-size:clamp(16px,1.2vw,20px);line-height:1.3;min-height:2.6em;letter-spacing:-.016em;margin:0 0 5px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .donation-home .donation-card-copy p{font-size:13px;line-height:1.45;min-height:2.9em;margin:0 0 12px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
