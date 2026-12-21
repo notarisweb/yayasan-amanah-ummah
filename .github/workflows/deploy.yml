@@ -22,6 +22,16 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Package deployable Worker and static assets
+        run: |
+          npx wrangler deploy --dry-run --outdir worker-bundle --keep-vars
+          tar -czf amanah-preview-build.tar.gz dist worker-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amanah-preview-build
+          path: amanah-preview-build.tar.gz
+          retention-days: 3
+          if-no-files-found: error
       - name: Deploy preview Worker (requires scoped token)
         env:
           CLOUDFLARE_ACCOUNT_ID: c1371c18c0ddb10f6bffcf19d7c3a7cf
