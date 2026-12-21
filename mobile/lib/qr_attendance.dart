@@ -19,9 +19,38 @@ List<String> availableQrModes(Map<String,dynamic>? access){
   ],
  ];
 }
+enum QrAttendanceScope { work, students }
+List<String> scopedQrModes(Map<String,dynamic>? access,QrAttendanceScope scope)=>
+ availableQrModes(access).where((mode)=>(mode=='check_in'||mode=='check_out')==(scope==QrAttendanceScope.work)).toList();
+String? manualWorkMode(Map<String,dynamic>? access){
+ if(access==null||access['qr_enabled']!=false)return null;
+ if(access['last_event']=='check_in')return 'check_out';
+ if(access['last_event']==null&&access['on_leave']!=true)return 'check_in';
+ return null;
+}
+String studentScannerStatus(Map<String,dynamic>? access){
+ if(access==null)return 'Status absensi belum tersedia. Muat ulang atau hubungi admin sekolah.';
+ if(access['qr_enabled']!=true)return 'QR siswa belum diaktifkan oleh admin sekolah. Hubungi admin untuk mengatur QR dan mencetak kartu siswa.';
+ if(access['on_leave']==true)return 'Scan siswa tidak tersedia selama izin/cuti yang disetujui.';
+ if(access['last_event']=='check_out')return 'Anda sudah absen pulang. Scan siswa ditutup untuk hari ini.';
+ if(access['checked_in']!=true){
+  return access['last_event']=='check_in'?'Absensi masuk belum terverifikasi dengan QR atau admin. Hubungi petugas sekolah.':'Absen masuk kerja terlebih dahulu untuk membuka scan siswa.';
+ }
+ if(scopedQrModes(access,QrAttendanceScope.students).isEmpty)return 'Belum ada kelas mengajar atau tugas piket hari ini. Hubungi admin untuk mengatur jadwal/penugasan.';
+ return 'Scan kartu QR siswa sesuai kelas atau penugasan Anda.';
+}
+String workAttendanceStatus(Map<String,dynamic>? access){
+ if(access==null)return 'Status absensi belum tersedia. Muat ulang.';
+ if(access['last_event']=='check_out')return 'Absensi masuk dan pulang hari ini sudah tercatat.';
+ if(access['on_leave']==true&&access['last_event']==null)return 'Anda sedang izin/cuti yang disetujui.';
+ if(access['qr_enabled']!=true)return access['last_event']=='check_in'?'Masuk kerja sudah tercatat secara mandiri. Catat pulang setelah selesai bekerja.':'QR sekolah belum aktif. Gunakan laporan mandiri masuk dan pulang kerja.';
+ if(access['last_event']=='check_in')return 'Absensi masuk sudah tercatat. Pindai QR sekolah saat pulang.';
+ return 'Pindai QR dinamis di sekolah dan izinkan GPS untuk mencatat masuk kerja.';
+}
 class QrAttendancePage extends StatefulWidget {
  final AmanahApi api;
- const QrAttendancePage({super.key,required this.api});
+ final QrAttendanceScope scope;
+ const QrAttendancePage({super.key,required this.api,this.scope=QrAttendanceScope.work});
  @override State<QrAttendancePage> createState()=>_QrAttendancePageState();
 }
 class _QrAttendancePageState extends State<QrAttendancePage>{
@@ -52,7 +81,7 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
    var hasKey=false;String? code;
    if(dev is Map&&dev['id'] is String){try{hasKey=await StaffBiometrics.hasKey(dev['id'] as String);if(hasKey&&dev['status']=='pending')code=await StaffBiometrics.pairingCode(dev['id'] as String);}catch(_){/* unsupported/old platform */}}
    if(!mounted)return;
-   setState((){access=a;error=null;localKeyPresent=hasKey;localPairingCode=code;if(!availableQrModes(access).contains(mode))mode=null;});
+   setState((){access=a;error=null;localKeyPresent=hasKey;localPairingCode=code;if(!scopedQrModes(access,widget.scope).contains(mode))mode=null;});
   }
   catch(e){if(mounted)setState((){error=e is ApiError?e.message:'Status absensi belum dapat dimuat.';access=null;});}
   finally{if(mounted)setState(()=>loading=false);}
@@ -68,7 +97,7 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
   position=p;locatedAt=DateTime.now();return p;
  }
  Future<void> begin(String selected)async{
-  if(busy||loading)return;
+  if(busy||loading||!scopedQrModes(access,widget.scope).contains(selected))return;
   setState((){mode=selected;error=null;success=null;scanning=false;busy=true;});
   try{
    if(employee&&biometricRequired){
@@ -112,15 +141,29 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
   }catch(e){if(mounted)setState(()=>error=e is ApiError?e.message:'Scan belum tercatat. Periksa koneksi atau ulangi dengan QR baru.');}
   finally{if(mounted)setState(()=>busy=false);}
  }
+ Future<void> recordManual(String selected)async{
+  if(busy||loading||manualWorkMode(access)!=selected)return;
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Konfirmasi absensi mandiri'),content:Text(selected=='check_in'?'Catat masuk kerja sekarang?':'Catat pulang kerja sekarang?'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Konfirmasi'))]));
+  if(ok!=true||!mounted||busy)return;
+  setState((){busy=true;error=null;success=null;});
+  try{await widget.api.employeeEvent(selected);if(!mounted)return;setState(()=>success='${qrModes[selected]} tercatat sebagai laporan mandiri.');await load();}
+  catch(e){if(mounted)setState(()=>error=e is ApiError?e.message:'Absensi belum tercatat. Periksa koneksi dan muat ulang status.');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> openWork()async{
+  await Navigator.push(context,MaterialPageRoute(builder:(_)=>QrAttendancePage(api:widget.api,scope:QrAttendanceScope.work)));
+  if(mounted)await load();
+ }
  @override Widget build(BuildContext context){
-  final modes=availableQrModes(access),blocked=access?['on_leave']==true;
-  return Scaffold(appBar:AppBar(title:const Text('Absensi QR Code'),actions:[IconButton(tooltip:'Muat ulang status',onPressed:busy||loading||scanning?null:load,icon:const Icon(Icons.refresh))]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
-   PremiumPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.qr_code_scanner_rounded,color:silver,size:35),const SizedBox(height:12),const Text('Absensi terverifikasi',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w800)),const SizedBox(height:6),Text(blocked?'Cuti / izin disetujui. Scanner siswa terkunci.':access?['checked_in']==true?'Sudah absen masuk. Pilih mode sesuai penugasan.':access?['last_event']=='check_out'?'Sudah absen pulang. Scanner siswa terkunci.':'Absen masuk dahulu untuk membuka scanner siswa.',style:const TextStyle(color:Color(0xffe1e2e5)))])),
+  final work=widget.scope==QrAttendanceScope.work;
+  final modes=scopedQrModes(access,widget.scope),manual=work?manualWorkMode(access):null;
+  return Scaffold(appBar:AppBar(title:Text(work?'Absensi Saya':'Scan QR Siswa'),actions:[IconButton(tooltip:'Muat ulang status',onPressed:busy||loading||scanning?null:load,icon:const Icon(Icons.refresh))]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
+   PremiumPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(work?Icons.fingerprint:Icons.qr_code_scanner_rounded,color:silver,size:35),const SizedBox(height:12),Text(work?'Absensi guru & karyawan':'Scan QR siswa',style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w800)),const SizedBox(height:6),Text(loading?'Memuat status kehadiran…':work?workAttendanceStatus(access):studentScannerStatus(access),style:const TextStyle(color:Color(0xffe1e2e5)))])),
    const SizedBox(height:18),
    if(loading||busy)const LinearProgressIndicator(),
    if(error!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(children:[const Icon(Icons.error_outline,color:Colors.red),const SizedBox(width:10),Expanded(child:Text(error!,style:const TextStyle(color:dark)))])))],
    if(success!=null)...[const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[const Icon(Icons.check_circle,color:Color(0xff178757),size:32),const SizedBox(width:10),Expanded(child:Text(success!,style:const TextStyle(fontWeight:FontWeight.w700)))])))],
-   if(access!=null&&!scanning)Card(child:Padding(padding:const EdgeInsets.all(15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   if(work&&access?['qr_enabled']==true&&!scanning)Card(child:Padding(padding:const EdgeInsets.all(15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[const Icon(Icons.fingerprint,color:silver,size:25),const SizedBox(width:9),Expanded(child:Text(device!=null&&!localKeyPresent?'Perangkat terdaftar di HP lain':device?['status']=='active'?'Perangkat terdaftar':device?['status']=='pending'?'Menunggu persetujuan petugas':'Daftarkan biometrik perangkat',style:const TextStyle(fontWeight:FontWeight.w700)))]),
     const SizedBox(height:8),Text(biometricRequired?'Wajah/sidik jari aman di HP wajib untuk absensi kerja.':'Pendaftaran perangkat dapat disiapkan sebelum kebijakan biometrik diaktifkan.'),
     if(device!=null&&!localKeyPresent)const Text('Kode dan absensi tidak tersedia di HP ini. Gunakan perangkat yang didaftarkan atau minta petugas mencabut perangkat lama.'),
@@ -130,10 +173,20 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
     if(device==null)...[const SizedBox(height:10),FilledButton.icon(onPressed:busy||loading?null:enrollDevice,icon:const Icon(Icons.fingerprint),label:const Text('Daftarkan HP'))],
     const SizedBox(height:6),const Text('Tidak ada foto atau data biometrik yang dikirim ke server.',style:TextStyle(fontSize:12,color:secondaryText)),
    ]))),
-   if(!loading&&modes.isEmpty&&!scanning)EmptyState(text:access?['qr_enabled']!=true?'Absensi QR belum diaktifkan oleh administrator sekolah.':blocked?'Tidak ada mode absensi yang tersedia selama izin/cuti.':'Tidak ada mode yang tersedia. Hubungi petugas sekolah bila perlu.'),
+   if(!loading&&!scanning&&work&&manual!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Text('Laporan mandiri',style:TextStyle(fontWeight:FontWeight.w800)),
+    const SizedBox(height:8),const Text('QR dan GPS belum diwajibkan oleh sekolah. Catatan ini bukan absensi QR terverifikasi.'),
+    const SizedBox(height:12),FilledButton.icon(onPressed:busy?null:()=>recordManual(manual),icon:const Icon(Icons.check_circle_outline),label:Text(manual=='check_in'?'Catat masuk kerja':'Catat pulang kerja')),
+   ]))),
+   if(!loading&&!scanning&&!work&&modes.isEmpty&&access?['qr_enabled']==true&&access?['last_event']==null&&access?['on_leave']!=true)
+    FilledButton.icon(onPressed:busy?null:openWork,icon:const Icon(Icons.fingerprint),label:const Text('Absen masuk kerja dahulu')),
+   if(!loading&&!scanning&&!work&&modes.isNotEmpty&&access?['classes'] is List&&(access!['classes'] as List).isNotEmpty)
+    Card(child:Padding(padding:const EdgeInsets.all(14),child:Text('Kelas hari ini: ${(access!['classes'] as List).join(', ')}',style:const TextStyle(fontWeight:FontWeight.w700)))),
+   if(!work&&!scanning&&!loading&&mode!=null&&modes.contains(mode)&&(success!=null||error!=null))
+    FilledButton.icon(onPressed:busy?null:()=>begin(mode!),icon:const Icon(Icons.qr_code_scanner_rounded),label:Text(success!=null?'Pindai siswa berikutnya':'Coba scan lagi')),
    if(modes.isNotEmpty&&!scanning)...[
-    const SectionHeading(title:'Pilih mode pemindaian',subtitle:'Hanya mode yang diizinkan oleh server ditampilkan.'),
-    for(final m in modes)Card(child:ListTile(leading:IconTile(icon:m=='check_in'||m=='check_out'?Icons.fingerprint:Icons.qr_code_scanner),title:Text(qrModes[m]!,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:Text(m=='check_in'||m=='check_out'?(biometricRequired?'QR + GPS + biometrik perangkat':'QR sekolah + GPS'):m=='in_class'?'Kelas yang ditugaskan':'Kartu siswa · petugas piket'),trailing:const Icon(Icons.chevron_right),onTap:busy||loading?null:()=>begin(m))),
+    SectionHeading(title:work?'Masuk / pulang kerja':'Pilih jenis absensi siswa',subtitle:work?'Gunakan QR dinamis sekolah.':'Hanya kelas dan tugas yang diberikan oleh admin.'),
+    for(final m in modes)Card(child:ListTile(leading:IconTile(icon:m=='check_in'||m=='check_out'?Icons.fingerprint:Icons.qr_code_scanner),title:Text(m=='in_class'?'Scan hadir di kelas':qrModes[m]!,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:Text(m=='check_in'||m=='check_out'?(biometricRequired?'QR + GPS + biometrik perangkat':'QR sekolah + GPS'):m=='in_class'?'Kelas yang ditugaskan':'Kartu siswa · petugas piket'),trailing:const Icon(Icons.chevron_right),onTap:busy||loading?null:()=>begin(m))),
    ],
    if(scanning)...[
     SectionHeading(title:qrModes[mode]??'Pindai QR',subtitle:employee?'Arahkan kamera ke QR dinamis di sekolah.':'Arahkan kamera ke QR pada kartu siswa.'),
@@ -144,3 +197,4 @@ class _QrAttendancePageState extends State<QrAttendancePage>{
   ])));
  }
 }
+

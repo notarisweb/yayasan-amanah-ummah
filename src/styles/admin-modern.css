@@ -305,3 +305,15 @@
  .admin-body .sidebar .admin-nav-item.selected{box-shadow:inset 3px 0 0 #e9ad55,0 3px 9px #06070940}
 }
 @media(prefers-reduced-motion:reduce){.admin-body .sidebar .admin-nav-chevron{transition:none}}
+
+
+/* Application account onboarding */
+.account-hub h2{margin:0 0 .25rem}
+.account-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.account-steps>div{display:flex;flex-direction:column;gap:5px;padding:9px 12px;border-left:3px solid #eb9b35}
+.account-steps span{font-size:.84rem;color:var(--muted,#666)}
+.account-mode-tabs{margin-bottom:10px}
+.account-ready{display:flex;flex-direction:column;gap:7px;border:1px solid #d8d8d8;padding:12px;border-radius:10px;align-items:flex-start}
+.account-ready.is-ready{border-color:#acd7b9;background:#eaf8ef;color:#20623b}
+.account-ready.is-blocked{border-color:#efc88c;background:#fff6e6;color:#805015}
+@media(max-width:620px){.account-steps{grid-template-columns:1fr}.account-steps>div{padding:6px 10px}}

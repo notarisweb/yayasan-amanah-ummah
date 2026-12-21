@@ -138,7 +138,10 @@ class _DashboardState extends State<Dashboard>{
  Map<String,dynamic>? get qrAccess=>d['qrAttendance'] is Map?Map<String,dynamic>.from(d['qrAttendance'] as Map):null;
  bool get qrEnabled=>qrAccess?['qr_enabled']==true;
  bool get qrUnlocked=>qrAccess?['checked_in']==true&&qrAccess?['on_leave']!=true;
- Future<void> openQr()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>QrAttendancePage(api:widget.api)));if(mounted)await widget.onRefresh();}
+ bool get canViewStudentScanner=>role=='teacher'||qrAccess?['gate']==true;
+ Future<void> openQr(QrAttendanceScope scope)async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>QrAttendancePage(api:widget.api,scope:scope)));if(mounted)await widget.onRefresh();}
+ void openWorkAttendance()=>openQr(QrAttendanceScope.work);
+ void openStudentAttendance()=>openQr(QrAttendanceScope.students);
  Map<String,dynamic>? latest(String id)=>events.where((e)=>e['student_id']==id).firstSafe;
  Map<String,dynamic>? get employeeLast=>rows(d['employeeEvents']).firstSafe;
  String get dateName {
@@ -202,10 +205,12 @@ class _DashboardState extends State<Dashboard>{
  Widget quickMenu()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const SectionHeading(title:'Akses cepat'),
     Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:LayoutBuilder(builder:(context,constraints){
-      final columns=constraints.maxWidth<260 || MediaQuery.textScalerOf(context).scale(12)>15 ? 2 : 4;
+      final columns=constraints.maxWidth<260 || MediaQuery.textScalerOf(context).scale(12)>15 ? 2 : parent?4:3;
       final items=[
+        if(!parent)quickAction('Absen Saya',Icons.fingerprint,openWorkAttendance,1),
+        if(!parent&&canViewStudentScanner)quickAction('Scan QR Siswa',Icons.qr_code_scanner_rounded,openStudentAttendance,1),
         quickAction('Jadwal',Icons.calendar_month_outlined,()=>jump(1),0),
-        if(!parent&&qrEnabled)quickAction('Absensi QR',Icons.qr_code_scanner_rounded,openQr,1) else quickAction('Perizinan',Icons.assignment_outlined,openLeave,1),
+        quickAction('Perizinan',Icons.assignment_outlined,openLeave,1),
         quickAction('Notifikasi',Icons.notifications_outlined,openNotifications,2),
         quickAction('Humas AI',Icons.auto_awesome_outlined,openHumas,3),
       ];
@@ -257,11 +262,18 @@ class _DashboardState extends State<Dashboard>{
        Text(labelStatus(last?['event_type']),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
        Text(last==null?'Belum ada absensi hari ini':'${wib(last['created_at'])} · ${last['source']=='self_report'?'Laporan mandiri':last['source']=='qr'?'QR + GPS':'Dikonfirmasi admin'}',style:const TextStyle(color:secondaryText,fontSize:12)),
      ]))]),
-     if(qrEnabled)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:openQr,icon:const Icon(Icons.qr_code_scanner_rounded),label:Text(qrUnlocked?'Buka scanner absensi':qrAccess?['last_event']=='check_out'?'Lihat absensi QR':'Absensi QR sekolah'))] else if(canRecord)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:()=>confirm(last==null?'Laporkan bahwa Anda telah masuk kerja?':'Laporkan bahwa Anda telah selesai bekerja?',()=>widget.api.employeeEvent(last==null?'check_in':'check_out')),icon:const Icon(Icons.check_circle_outline,size:18),label:Text(last==null?'Catat masuk kerja':'Catat pulang kerja'))],
+     if(qrEnabled)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:openWorkAttendance,icon:const Icon(Icons.qr_code_scanner_rounded),label:Text(qrAccess?['last_event']=='check_in'?'Pindai QR pulang':qrAccess?['last_event']=='check_out'?'Lihat absensi hari ini':'Pindai QR masuk'))] else if(canRecord&&manualWorkMode(qrAccess)!=null)...[const SizedBox(height:14),FilledButton.icon(onPressed:widget.busy?null:()=>confirm(last==null?'Laporkan bahwa Anda telah masuk kerja?':'Laporkan bahwa Anda telah selesai bekerja?',()=>widget.api.employeeEvent(last==null?'check_in':'check_out')),icon:const Icon(Icons.check_circle_outline,size:18),label:Text(last==null?'Catat masuk kerja':'Catat pulang kerja'))],
      const SizedBox(height:10),
-     Text(qrEnabled?(qrUnlocked?'Scanner aktif sesuai penugasan.':'Scanner siswa terkunci sampai absensi masuk terverifikasi.'):'Laporan mandiri · QR belum diaktifkan untuk unit ini.',style:const TextStyle(color:secondaryText,fontSize:11)),
+     Text(workAttendanceStatus(qrAccess),style:const TextStyle(color:secondaryText,fontSize:11)),
    ])));
  }
+ Widget studentScannerCard()=>Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Row(children:[const IconTile(icon:Icons.qr_code_scanner_rounded),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Scan QR Siswa',style:TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
+    const SizedBox(height:4),Text(studentScannerStatus(qrAccess),style:const TextStyle(color:secondaryText,fontSize:12)),
+   ]))]),
+   const SizedBox(height:12),FilledButton.icon(onPressed:widget.busy?null:openStudentAttendance,icon:const Icon(Icons.qr_code_scanner),label:Text(scopedQrModes(qrAccess,QrAttendanceScope.students).isEmpty?'Lihat status scan siswa':'Mulai scan kartu siswa')),
+ ])));
  Widget scheduleCard(Map<String,dynamic> lesson)=>Card(child:Padding(padding:const EdgeInsets.all(15),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
    Container(width:80,padding:const EdgeInsets.symmetric(horizontal:7,vertical:13),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff26272b),Color(0xff48494e)],begin:Alignment.topLeft,end:Alignment.bottomRight),borderRadius:BorderRadius.circular(16)),
      child:Column(children:[
@@ -312,6 +324,7 @@ class _DashboardState extends State<Dashboard>{
      if(events.isEmpty)const EmptyState(text:'Belum ada pembaruan kehadiran hari ini.',icon:Icons.history) else timelineCard(),
    ]else...[
      const SectionHeading(title:'Absensi saya'),attendanceCard(),
+     if(canViewStudentScanner)...[const SizedBox(height:10),studentScannerCard()],
      const SizedBox(height:10),
      SectionHeading(title:'Jadwal hari ini',action:'Lihat semua',onAction:()=>jump(1)),
      if(todaySchedule.isEmpty)const EmptyState(text:'Tidak ada jadwal mengajar hari ini.',icon:Icons.calendar_today_outlined),
@@ -468,3 +481,4 @@ class _HumasPageState extends State<HumasPage> {
     ])),
   );
 }
+

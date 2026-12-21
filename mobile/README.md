@@ -29,3 +29,9 @@ Ketika unit sudah mengaktifkan kebijakan QR, guru/karyawan memindai kode sekolah
 - Mencegah operasi dashboard bertumpuk; pengingat dan notifikasi jarak jauh diproses terpisah.
 - Tema graphite, silver, dan tombol oranye; perbaikan layout tanggal izin dan pesan error QR setelah refresh.
 - Build release menggunakan sertifikat yayasan yang sama. Uji biometrik, kamera, GPS, dan notifikasi di HP fisik tetap diperlukan sebelum penyebaran luas.
+
+
+## v0.7.2 — Absensi kerja dan scan siswa
+- Beranda guru menampilkan dua menu terpisah: Absen Saya dan Scan QR Siswa, termasuk saat QR unit belum dikonfigurasi.
+- Jika QR unit nonaktif, absensi mandiri masuk/pulang tetap tersedia. Untuk mengaktifkan QR, admin harus menetapkan koordinat sekolah, radius, jam masuk, menyiapkan QR dinamis karyawan dan kartu siswa serta jadwal/penugasan.
+- Scanner siswa hanya menerima mode yang diizinkan server setelah petugas absen masuk terverifikasi. Pemindaian berikutnya tersedia setelah hasil pemindaian.

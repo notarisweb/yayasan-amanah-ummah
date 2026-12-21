@@ -1,7 +1,7 @@
 name: amanah_smart
 description: Amanah Smart - aplikasi pendidikan Yayasan Amanah Ummah
 publish_to: none
-version: 0.7.1+8
+version: 0.7.2+9
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
@@ -20,3 +20,4 @@ dev_dependencies:
   flutter_lints: ^5.0.0
 flutter:
   uses-material-design: true
+

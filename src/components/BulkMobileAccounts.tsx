@@ -10,7 +10,7 @@ async function request(path:string,body?:unknown,signal?:AbortSignal){
  if(!response.ok)throw Error(json.error||'Permintaan gagal');
  return json;
 }
-export default function BulkMobileAccounts({schools,onBusy,onChanged,disabled=false}:{schools:School[];onBusy:(busy:boolean)=>void;onChanged:()=>Promise<void>;disabled?:boolean}){
+export default function BulkMobileAccounts({schools,onBusy,onChanged,disabled=false,onOpenRoster}:{schools:School[];onBusy:(busy:boolean)=>void;onChanged:()=>Promise<void>;disabled?:boolean;onOpenRoster?:(kind:'students'|'employees')=>void}){
  const [mode,setMode]=useState<'single'|'bulk'>('single');
  const [role,setRole]=useState<InvitationRole>('teacher'),[school,setSchool]=useState(''),[query,setQuery]=useState(''),[showIssues,setShowIssues]=useState(false);
  const [rows,setRows]=useState<InvitationSource[]>([]),[selected,setSelected]=useState<Set<string>>(new Set()),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[info,setInfo]=useState('');
@@ -22,7 +22,7 @@ export default function BulkMobileAccounts({schools,onBusy,onChanged,disabled=fa
  const visible=useMemo(()=>candidates.filter(c=>(showIssues||!c.reason)&&(!query||normalize([c.name,c.email,...c.people.map(p=>[p.name,p.school_name,p.detail||''].join(' '))].join(' ')).includes(normalize(query)))),[candidates,showIssues,query]);
  const ready=candidates.filter(c=>!c.reason).length,issues=candidates.length-ready;
  const chosen=candidates.filter(c=>!c.reason&&selected.has(c.key));
- const selectedUser=mode==='single'?chosen[0]:undefined;
+ const selectedUser=mode==='single'?candidates.find(c=>selected.has(c.key)):undefined;
  const successful=results.filter(r=>r.activationUrl),failed=results.filter(r=>r.error);
  const locked=busy||disabled;
  function clearPreview(){req.current?.abort();setRows([]);setSelected(new Set());setLoaded(false);setLoading(false);setInfo('')}
@@ -73,28 +73,29 @@ export default function BulkMobileAccounts({schools,onBusy,onChanged,disabled=fa
   const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download='undangan-amanah-smart-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
  }
  return <div className="panel">
-  <h2><Users size={20}/> Undang pengguna aplikasi</h2>
-  <div className="tabs"><button type="button" className={mode==='single'?'active':''} disabled={locked} onClick={()=>{setMode('single');setSelected(new Set())}}>Satuan</button><button type="button" className={mode==='bulk'?'active':''} disabled={locked} onClick={()=>{setMode('bulk');setSelected(new Set())}}>Massal</button></div>
-  <p>Pilih calon pengguna dari data guru, karyawan, atau siswa yang sudah diimpor. Tidak perlu mengetik ulang nama dan email.</p>
+  <h2><Users size={20}/> Buat akun aplikasi</h2>
+  <div className="tabs account-mode-tabs"><button type="button" className={mode==='single'?'active':''} disabled={locked} onClick={()=>{setMode('single');setSelected(new Set())}}>Satu pengguna</button><button type="button" className={mode==='bulk'?'active':''} disabled={locked} onClick={()=>{setMode('bulk');setSelected(new Set())}}>Banyak pengguna</button></div>
+  <p>Pilih peran, unit sekolah, lalu pengguna. Nama dan email diambil dari database.</p>
   <div className="fields ops-form">
    <label>Peran akun<select value={role} disabled={locked} onChange={e=>{setRole(e.target.value as InvitationRole);setQuery('');clearPreview()}}>{Object.entries(roles).map(([key,name])=><option value={key} key={key}>{name}</option>)}</select></label>
    <label>Unit pendidikan<select value={school} disabled={locked} onChange={e=>{setSchool(e.target.value);setQuery('');clearPreview()}}><option value="">Semua unit pendidikan</option>{schools.filter(s=>s.active!==false).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    <button type="button" className="button primary" disabled={locked||loading} onClick={()=>void loadPreview()}><RefreshCw size={16}/> {loading?'Memuat…':'Muat ulang data'}</button>
   </div>
-  {role==='parent'?<p className="muted">Gunakan semua unit untuk menggabungkan saudara kandung dengan email dan nama wali yang sama. Periksa hubungan setiap anak sebelum membuat akun. Jika email wali belum diisi, lengkapi melalui Data Siswa atau impor Excel.</p>:<p className="muted">Pilih hanya pengguna dengan jabatan yang sesuai peran {roles[role].toLowerCase()}. Email diambil dari data Guru &amp; Karyawan; email ganda atau akun yang sudah ada dilewati.</p>}
+  {role==='parent'?<p className="muted">Nama dan email wali diambil dari data siswa. Pilih semua unit untuk menghubungkan saudara kandung.</p>:<p className="muted">Pilih pengguna sesuai peran {roles[role].toLowerCase()}. Email harus sudah diisi di Data Guru &amp; Karyawan.</p>}
   {loaded&&mode==='single'&&<>
    <div className="fields ops-form">
     <label className="wide">Cari pengguna<input value={query} disabled={locked} onChange={e=>setQuery(e.target.value)} placeholder={role==='parent'?'Nama siswa atau wali murid…':'Nama guru atau karyawan…'}/></label>
-    <label className="wide">{role==='parent'?'Pilih wali berdasarkan siswa':role==='teacher'?'Pilih guru':'Pilih karyawan'}<select value={selectedUser?.key||''} disabled={locked||!candidates.length} onChange={e=>{const key=e.target.value;setSelected(key?new Set([key]):new Set())}}><option value="">Pilih pengguna dari database</option>{candidates.filter(c=>!query||c.key===selectedUser?.key||normalize([c.name,c.email,...c.people.map(p=>[p.name,p.school_name,p.detail||''].join(' '))].join(' ')).includes(normalize(query))).map(c=><option key={c.key} value={c.key} disabled={!!c.reason}>{c.name||c.people[0].name} — {role==='parent'?c.people.map(p=>p.name+' / '+p.school_name).join(', '):c.people[0].school_name+' / '+(c.people[0].detail||'')} {c.reason?' ('+c.reason+')':''}</option>)}</select></label>
-    {selectedUser&&<><label>Nama pengguna (otomatis)<input readOnly value={selectedUser.name}/></label><label>Email (otomatis)<input readOnly value={selectedUser.email}/></label>{role==='parent'&&<div className="wide"><strong>Anak yang terhubung:</strong>{selectedUser.people.map(p=><div key={p.id}>{p.name} · {p.detail||'—'} · {p.school_name}</div>)}</div>}</>}
-    <button type="button" className="button primary" disabled={locked||!selectedUser} onClick={()=>void create()}><ClipboardCheck size={16}/> Buat undangan</button>
+    <label className="wide">{role==='parent'?'Pilih wali berdasarkan siswa':role==='teacher'?'Pilih guru':'Pilih karyawan'}<select value={selectedUser?.key||''} disabled={locked||!candidates.length} onChange={e=>{const key=e.target.value;setSelected(key?new Set([key]):new Set())}}><option value="">Pilih pengguna dari database</option>{candidates.filter(c=>!query||c.key===selectedUser?.key||normalize([c.name,c.email,...c.people.map(p=>[p.name,p.school_name,p.detail||''].join(' '))].join(' ')).includes(normalize(query))).map(c=><option key={c.key} value={c.key}>{c.name||c.people[0].name} — {role==='parent'?c.people.map(p=>p.name+' / '+p.school_name).join(', '):c.people[0].school_name+' / '+(c.people[0].detail||'')} {c.reason?' — Perlu diperiksa':' — Siap'}</option>)}</select></label>
+    {selectedUser&&<><label>Nama pengguna (otomatis)<input readOnly value={selectedUser.name}/></label><label>Email (otomatis)<input readOnly value={selectedUser.email} placeholder="Email belum diisi"/></label>{role==='parent'&&<div className="wide"><strong>Anak yang terhubung:</strong>{selectedUser.people.map(p=><div key={p.id}>{p.name} · {p.detail||'—'} · {p.school_name}</div>)}</div>}</>}
+    {selectedUser&&<div className={'account-ready wide '+(selectedUser.reason?'is-blocked':'is-ready')} role="status"><strong>{selectedUser.reason?'Belum dapat diundang':'Siap dibuatkan akun'}</strong>{selectedUser.reason&&<span>{selectedUser.reason}</span>}{selectedUser.reason&&onOpenRoster&&!selectedUser.people.some(p=>p.existing)&&<button type="button" className="button outline small" disabled={locked} onClick={()=>{if(!results.some(r=>r.activationUrl)||window.confirm('Simpan dahulu tautan aktivasi. Tinggalkan halaman?'))onOpenRoster(role==='parent'?'students':'employees')}}>Lengkapi data {role==='parent'?'siswa':'guru/karyawan'}</button>}{selectedUser.people.some(p=>p.existing)&&<span>Lihat tab Daftar akun untuk memeriksa akses akun yang sudah ada.</span>}</div>}
+    <button type="button" className="button primary" disabled={locked||!selectedUser||!!selectedUser.reason} onClick={()=>void create()}><ClipboardCheck size={16}/> Buat undangan</button>
    </div>
-   {!ready&&<p className="notice">Tidak ada pengguna yang siap diundang. Periksa data email atau akun yang sudah terdaftar.</p>}
-   {issues>0&&<p className="muted">{issues} calon pengguna belum siap. Pilih tab Massal dan tampilkan yang perlu diperiksa untuk melihat alasannya.</p>}
+   {!ready&&<p className="notice">Belum ada pengguna yang siap. Pilih nama untuk melihat penyebabnya.</p>}
+   {issues>0&&<p className="muted">{issues} calon pengguna belum siap. Pilih nama untuk melihat alasannya, atau gunakan tab Banyak pengguna.</p>}
   </>}
   {loaded&&mode==='bulk'&&<>
    <div className="table-toolbar"><strong>{ready} siap · {issues} perlu diperiksa</strong><label>Cari<input value={query} disabled={locked} onChange={e=>setQuery(e.target.value)} placeholder="Nama, email, kelas, unit…"/></label><label><input type="checkbox" checked={showIssues} disabled={locked} onChange={e=>setShowIssues(e.target.checked)}/> Tampilkan yang perlu diperiksa</label></div>
-   <div className="row-actions"><button type="button" className="button outline small" disabled={locked||chosen.length>=MAX_BULK_INVITATIONS||!visible.some(c=>!c.reason&&!selected.has(c.key))} onClick={pickVisible}>Pilih yang siap (maks. {MAX_BULK_INVITATIONS}/batch)</button><button type="button" className="button outline small" disabled={locked||!chosen.length} onClick={()=>setSelected(new Set())}>Kosongkan pilihan</button><strong>{chosen.length} dipilih</strong></div>
+   <div className="row-actions"><button type="button" className="button outline small" disabled={locked||chosen.length>=MAX_BULK_INVITATIONS||!visible.some(c=>!c.reason&&!selected.has(c.key))} onClick={pickVisible}>Pilih yang siap (maks. {MAX_BULK_INVITATIONS})</button><button type="button" className="button outline small" disabled={locked||!chosen.length} onClick={()=>setSelected(new Set())}>Kosongkan pilihan</button><strong>{chosen.length} dipilih</strong></div>
    <div className="table-scroll" style={{maxHeight:440,overflow:'auto'}}><table><thead><tr><th>Pilih</th><th>Pengguna &amp; email</th><th>{role==='parent'?'Anak terhubung':'Jabatan / unit'}</th><th>Status</th></tr></thead><tbody>{visible.map(c=><tr key={c.key}><td><input type="checkbox" aria-label={'Pilih '+(c.name||c.email||c.people[0].name)} checked={selected.has(c.key)} disabled={locked||!!c.reason||(!selected.has(c.key)&&chosen.length>=MAX_BULK_INVITATIONS)} onChange={()=>toggle(c)}/></td><td>{c.name||'Nama wali belum diisi'}<br/><small>{c.email||'Email belum diisi'}</small></td><td>{c.people.map(p=><div key={p.id}>{role==='parent'?p.name+' · ':''}{p.detail||'—'} · {p.school_name}</div>)}</td><td>{c.reason||'Siap diundang'}</td></tr>)}</tbody></table>{!visible.length&&<p className="empty">Tidak ada calon pengguna yang cocok.</p>}</div>
    <button type="button" className="button primary" disabled={locked||!chosen.length} onClick={()=>void create()}><ClipboardCheck size={16}/> Buat {chosen.length} undangan terpilih</button>
   </>}
@@ -108,3 +109,4 @@ export default function BulkMobileAccounts({schools,onBusy,onChanged,disabled=fa
   </div>}
  </div>
 }
+
