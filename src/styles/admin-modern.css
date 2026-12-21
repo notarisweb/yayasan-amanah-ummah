@@ -490,3 +490,49 @@
  .admin-body .admin-overview .stat-card strong{font-size:28px}
  .admin-body .admin-overview .stat-card span{font-size:12px}
 }
+
+/* Administrator access management */
+.admin-accounts{display:grid;gap:18px}
+.admin-accounts-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.admin-accounts-heading>div{min-width:0}
+.admin-accounts-heading h2{display:flex;align-items:center;gap:8px;letter-spacing:-.025em}
+.admin-accounts-heading p{margin-top:5px}
+.admin-accounts-scopes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
+.admin-accounts-scopes>div{display:flex;align-items:flex-start;gap:12px;background:#f6f7f9;border:1px solid #e1e4e8;border-radius:12px;padding:14px}
+.admin-accounts-scopes svg,.admin-invite-result h2 svg{color:var(--admin-orange-ink);flex-shrink:0}
+.admin-accounts-scopes strong{font-size:14px;color:#373b41}
+.admin-accounts-scopes p{margin-top:3px;font-size:13px}
+.admin-invite-result{display:grid;gap:12px;border-top:3px solid var(--admin-orange)!important}
+.admin-invite-copy{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.admin-invite-copy input{flex:1;min-width:0;max-width:100%;padding:12px;border:1px solid #d4d7da}
+.admin-accounts .admin-invite-result .muted{font-size:12px}
+.admin-account-editor{scroll-margin-top:18px}
+.admin-account-editor form{margin-top:20px}
+.admin-account-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.admin-account-fields label{min-width:0}
+.admin-account-fields input,.admin-account-fields select{min-width:0;width:100%}
+.admin-account-fields input:disabled{background:#eceef0;color:#5d626b}
+.admin-accounts-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:16px 0}
+.admin-accounts-toolbar>.search{flex:1;min-width:min(230px,100%);max-width:560px}
+.admin-accounts-toolbar>label:not(.search){display:grid;gap:5px;font-size:12px}
+.admin-accounts-toolbar select{padding:10px;border:1px solid #d4d7da}
+.admin-accounts-table td strong{font-weight:650}
+.admin-accounts-table td small{display:block;font-size:12px;color:var(--admin-text-muted);margin-top:4px;line-height:1.45}
+.admin-accounts-table td{min-width:130px}
+.admin-accounts-table td:last-child{min-width:170px}
+.admin-accounts-table .row-actions{gap:5px}
+.admin-own-account{display:inline-block;margin-left:6px;color:#8f450f;background:#fff0e4;border:1px solid #f2d1b7;font-size:10px;font-weight:650;padding:2px 5px;border-radius:5px}
+.admin-account-status{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:650;padding:5px 8px;border-radius:6px;white-space:normal}
+.admin-account-status::before{content:'';width:6px;height:6px;background:currentColor;border-radius:50%;flex-shrink:0}
+.admin-account-status.active{color:#226949;background:#e5f4ec}
+.admin-account-status.pending{color:#86500f;background:#fff1de}
+.admin-account-status.expired{color:#94612f;background:#f6ecdf}
+.admin-account-status.disabled{color:#963e39;background:#fceceb}
+.admin-accounts .admin-account-error{display:flex;align-items:center;gap:10px;color:#922e28;background:#fff1ef;border-color:#edc7c3}
+.admin-accounts .admin-account-error svg{flex-shrink:0}
+.admin-body .admin-account-danger{color:#a32e29;border-color:#e7b8b5}
+.admin-body .admin-account-danger:hover{color:#86221e;border-color:#ce8a85;background:#fff0ef}
+.admin-body .admin-account-danger-solid{color:white!important;background:#a32e29!important;border-color:#a32e29!important}
+.admin-account-confirm{width:min(520px,100%)}
+.admin-account-confirm p{margin-bottom:14px}
+@media(max-width:640px){.admin-accounts-scopes,.admin-account-fields{grid-template-columns:1fr}.admin-accounts-toolbar>.search{width:100%;max-width:none}.admin-invite-copy{display:grid;grid-template-columns:minmax(0,1fr)}.admin-accounts-heading .button{white-space:normal}}

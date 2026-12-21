@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Building2,Newspaper,Users,GraduationCap,ClipboardList,BookOpen,Settings,QrCode,MessageSquare,Database,CalendarCheck,ChevronDown,Menu,Images} from 'lucide-react';
+import {LayoutDashboard,Building2,Newspaper,Users,GraduationCap,ClipboardList,BookOpen,Settings,QrCode,MessageSquare,Database,CalendarCheck,ChevronDown,Menu,Images,ShieldCheck} from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
 
 type AdminTab={id:string;label:string;icon:LucideIcon;foundationOnly?:boolean};
@@ -29,6 +29,7 @@ export const navGroups:NavGroup[]=[
  {id:'system',label:'Sistem & AI',icon:Settings,items:[
   {id:'knowledge',label:'Knowledge Base AI',icon:BookOpen},
   {id:'settings',label:'Pengaturan Website',icon:Settings,foundationOnly:true},
+  {id:'administrators',label:'Manajemen Administrator',icon:ShieldCheck,foundationOnly:true},
  ]},
 ];
 export const tabs=[dashboardTab,...navGroups.flatMap(group=>group.items)];

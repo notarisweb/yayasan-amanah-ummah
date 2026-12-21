@@ -25,6 +25,7 @@ import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations
 import {registerLeaveRequests} from './lib/leaveRequests';
 import {registerQrAttendance} from './lib/qrAttendance';
 import {registerStaffBiometrics} from './lib/staffBiometrics';
+import {registerAdministratorManagement,ADMIN_MUTATION_LOCK} from './lib/administratorManagement';
 const app=new Hono<{Bindings:Env;Variables:{member:Member;mobile:MobileMember}}>();
 const db=(e:Env)=>neon(e.DATABASE_URL!);
 const crowdfundingUrl='https://amanah-ummah-crowdfunding.nhawari71.workers.dev';
@@ -123,7 +124,7 @@ app.get('/api/health/push-check',async c=>{
  const result=await verifyPushProvider(c.env);
  return c.json(result,result.verified?200:503);
 });
-// Invitation is provisioned by the operator; no public signup or role assignment.
+// Invitation is provisioned by an authorized operator or Admin Yayasan; no public signup or role assignment.
 app.post('/api/activate-admin',async c=>{
  if(!authReady(c.env))return error(c,'Aktivasi belum tersedia.',503);
  const p=await data(c,z.object({token:z.string().regex(/^[a-f0-9]{64}$/),password:z.string().min(12).max(128)}));
@@ -131,15 +132,22 @@ app.post('/api/activate-admin',async c=>{
  if(!await rate(c,'admin-activation',5,900))return error(c,'Terlalu banyak percobaan. Coba lagi nanti.',429);
  const digest=bytesToHex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.data.token)));
  const sql=db(c.env);
- const pending=await sql`SELECT v.id FROM "verification" v JOIN "account" a ON a.id=v.id WHERE v.identifier IN ('admin-activation:v1','mobile-activation:v1') AND v.value=${digest} AND v."expiresAt">now() AND a."providerId"='credential' AND a.password IS NULL AND ((v.identifier='admin-activation:v1' AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a."userId" AND m.role IN ('foundation_admin','school_admin'))) OR (v.identifier='mobile-activation:v1' AND EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.user_id=a."userId" AND p.enabled)))`;
+ const pending=await sql`SELECT v.id FROM "verification" v JOIN "account" a ON a.id=v.id WHERE v.identifier IN ('admin-activation:v1','mobile-activation:v1') AND v.value=${digest} AND v."expiresAt">now() AND a."providerId"='credential' AND a.password IS NULL AND ((v.identifier='admin-activation:v1' AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a."userId" AND m.enabled AND (m.role='foundation_admin' OR (m.role='school_admin' AND EXISTS(SELECT 1 FROM schools s WHERE s.id=m.school_id AND s.active))))) OR (v.identifier='mobile-activation:v1' AND EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.user_id=a."userId" AND p.enabled)))`;
  if(!pending.length)return error(c,'Tautan aktivasi tidak valid, kedaluwarsa, atau sudah digunakan.',400);
  const passwordHash=await hashPassword(p.data.password);
- const rows=await sql`WITH claim AS (
- UPDATE "verification" SET "expiresAt"=now(),"updatedAt"=now()
- WHERE id=${pending[0].id} AND identifier IN ('admin-activation:v1','mobile-activation:v1') AND value=${digest} AND "expiresAt">now()
- RETURNING id
+ // Serialize activation with admin disable/renew and re-check eligibility when claiming the token.
+ const [,rows]=await sql.transaction([
+ sql`SELECT pg_advisory_xact_lock(${ADMIN_MUTATION_LOCK}::bigint)`,
+ sql`WITH claim AS (
+ UPDATE "verification" v SET "expiresAt"=now(),"updatedAt"=now()
+ WHERE v.id=${pending[0].id} AND v.identifier IN ('admin-activation:v1','mobile-activation:v1') AND v.value=${digest} AND v."expiresAt">now()
+ AND EXISTS(SELECT 1 FROM "account" a WHERE a.id=v.id AND a."providerId"='credential' AND a.password IS NULL
+ AND ((v.identifier='admin-activation:v1' AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a."userId" AND m.enabled AND (m.role='foundation_admin' OR (m.role='school_admin' AND EXISTS(SELECT 1 FROM schools s WHERE s.id=m.school_id AND s.active)))))
+ OR (v.identifier='mobile-activation:v1' AND EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.user_id=a."userId" AND p.enabled))))
+ RETURNING v.id
  ) UPDATE "account" a SET password=${passwordHash},"updatedAt"=now()
- FROM claim WHERE a.id=claim.id AND a.password IS NULL AND a."providerId"='credential' RETURNING a."userId"`;
+ FROM claim WHERE a.id=claim.id AND a.password IS NULL AND a."providerId"='credential' RETURNING a."userId"`
+ ]);
  if(!rows.length)return error(c,'Tautan sudah digunakan atau kedaluwarsa.',400);
  return c.json({ok:true});
 });
@@ -191,7 +199,7 @@ app.use('/api/admin/*',async(c,next)=>{
  if(!authReady(c.env))return error(c,'Database dan autentikasi belum dikonfigurasi.',503);
  const {auth,pool}=makeAuth(c.env.DATABASE_URL!,c.env.BETTER_AUTH_SECRET!,c.env.BETTER_AUTH_URL!);
  try{const session=await auth.api.getSession({headers:c.req.raw.headers});if(!session)return error(c,'Silakan masuk terlebih dahulu.',401);
- const rows=await db(c.env)`SELECT role,school_id FROM memberships WHERE user_id=${session.user.id}`;if(!rows.length)return error(c,'Akun belum memiliki hak akses.',403);c.set('member',{role:rows[0].role,school_id:rows[0].school_id,userId:session.user.id,name:session.user.name} as Member);await next();}finally{await pool.end()}
+ const rows=await db(c.env)`SELECT m.role,m.school_id,m.enabled,(m.role='foundation_admin' OR (m.role='school_admin' AND EXISTS(SELECT 1 FROM schools s WHERE s.id=m.school_id AND s.active))) AS scope_active FROM memberships m WHERE m.user_id=${session.user.id}`;if(!rows.length)return error(c,'Akun belum memiliki hak akses.',403);if(!rows[0].enabled||!rows[0].scope_active)return error(c,'Akses administrator dinonaktifkan atau unit pendidikan tidak aktif.',403);c.set('member',{role:rows[0].role,school_id:rows[0].school_id,userId:session.user.id,name:session.user.name} as Member);await next();}finally{await pool.end()}
 });
 // Durable, foundation-admin-only support check. Does not send a notification.
 app.post('/api/admin/notifications/provider-check',async c=>{
@@ -351,6 +359,7 @@ app.post('/api/admin/knowledge',async c=>{const m=c.get('member'),p=await data(c
  await sql`INSERT INTO knowledge(id,school_id,title,body,source,published) VALUES(${id},${d.school_id},${d.title},${d.body},${d.source||null},${d.published}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,source=excluded.source,published=excluded.published,updated_at=now()`;await audit(sql,m,'knowledge.save',id);return c.json({ok:true})});
 app.post('/api/admin/cycles',async c=>{const m=c.get('member'),p=await data(c,z.object({school_id:schoolId,name:limit(100),opens_on:z.iso.date(),closes_on:z.iso.date(),description:z.string().max(2000),published:z.boolean()}));if(!p.success||p.data.closes_on<p.data.opens_on)return error(c,'Tanggal atau data gelombang tidak valid.');const d=p.data;if(!scoped(m,d.school_id))return error(c,'Akses unit ditolak.',403);const sql=db(c.env);const rows=await sql`INSERT INTO admission_cycles(school_id,name,opens_on,closes_on,description,published) VALUES(${d.school_id},${d.name},${d.opens_on},${d.closes_on},${d.description},${d.published}) RETURNING id`;await audit(sql,m,'cycle.create',rows[0].id);return c.json({ok:true},201)});
 app.post('/api/admin/applications/status',async c=>{const m=c.get('member'),p=await data(c,z.object({id:z.uuid(),status:z.enum(['submitted','reviewing','verified','withdrawn'])}));if(!p.success)return error(c,'Status tidak valid.');const d=p.data,sql=db(c.env);const rows=await sql`UPDATE applications a SET status=${d.status} FROM admission_cycles ac WHERE a.cycle_id=ac.id AND a.id=${d.id}::uuid AND (${m.school_id}::text IS NULL OR ac.school_id=${m.school_id}) RETURNING a.id`;if(!rows.length)return error(c,'Pendaftaran tidak ditemukan.',404);await audit(sql,m,'application.status',d.id);return c.json({ok:true})});
+registerAdministratorManagement(app,rate);
 registerSchoolOperations(app,rate);
 registerLeaveRequests(app,rate);
 registerQrAttendance(app,rate);

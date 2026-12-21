@@ -92,3 +92,9 @@ against real school hours and free-plan compute usage before production rollout.
 ### Notifikasi konfirmasi donasi melalui Fonnte
 
 Jalankan migrasi `db/011_donation_confirmation.sql` terlebih dahulu. Tambahkan Device Token Fonnte sebagai secret `FONNTE_TOKEN` pada Worker Cloudflare (jangan simpan dalam Git). Pastikan perangkat WhatsApp pengirim di Fonnte terhubung, dan nomor admin donasi beserta QRIS resmi telah diverifikasi pada menu Donasi → QRIS & WhatsApp. Konfirmasi donatur dicatat sebelum pengiriman; Fonnte hanya menerima referensi, program dan nominal, bukan nama atau nomor pribadi donatur. Status antrean tidak membuktikan pesan telah sampai. Satu percobaan otomatis per transaksi, dibatasi 50/hari UTC; jika belum terhubung, gagal atau melampaui batas, donatur dapat menghubungi admin secara manual. Konfirmasi tidak mengubah status pembayaran; admin tetap memeriksa mutasi rekening.
+
+
+## Manajemen administrator
+Terapkan `db/018_administrator_management.sql` sebelum deploy. Migrasi menambahkan status aktif pada membership dan mempertahankan akun yang sudah ada.
+Admin Yayasan dapat membuka Sistem & AI → Manajemen Administrator untuk menambah akun admin baru (email yang belum terdaftar), memilih cakupan yayasan atau satu unit aktif, menyalin undangan sekali pakai yang berlaku 24 jam, memperbarui nama/peran/unit, dan menonaktifkan atau mengaktifkan kembali akses.
+Admin Sekolah tidak dapat melihat menu atau mengakses endpoint pengelolaan. Akun sendiri tidak dapat diubah/nonaktifkan dari menu ini; mutasi diserialisasi dan hak aktor dicek ulang di database. Perubahan cakupan dan penonaktifan mencabut sesi; tautan undangan untuk akun nonaktif tidak berlaku. Email identitas tidak dapat diubah dari menu ini dan akun aplikasi tidak dipromosikan secara otomatis. Undangan dibagikan secara manual hanya kepada administrator resmi.
