@@ -25,7 +25,7 @@ test('legacy article image blocks render only validated local media and private 
 });
 test('empty home and empty archive never link to legacy posts',async()=>{const h=String(await homeEditorial([]));assert.match(h,/Belum ada berita/);assert.doesNotMatch(h,/yayasanamanahummah\.id\//);const r=await worker.fetch(new Request('https://example.test/berita/?q=kompetensi'),{},{});assert.equal(r.status,200);assert.match(await r.text(),/Belum ada berita yang sesuai/);});
 
-import {wrapSlideIndex,canAutoAdvance,NEWS_SLIDE_INTERVAL} from '../public/news-slider.js';
+import {wrapSlideIndex,canAutoAdvance,NEWS_SLIDE_INTERVAL,initNewsCarousel} from '../public/news-slider.js';
 test('homepage features five slides and eight additional article cards',async()=>{
  const items=Array.from({length:15},(_,i)=>({...article,title:'Berita '+(i+1)+' & amanah',id:'12345678-1234-4234-9234-'+String(i+1).padStart(12,'0')}));
  const h=String(await homeEditorial(items));
@@ -49,10 +49,45 @@ test('publication time stays honest about dates',()=>{
  assert.equal(newsTimeLabel('not a date',now),'');
  assert.equal(newsTimeLabel('2026-12-22T12:00:00Z',now),'22 Desember 2026');
 });
-test('carousel wraps and pauses in all inactive states',()=>{
- assert.equal(NEWS_SLIDE_INTERVAL,5500);assert.equal(wrapSlideIndex(-1,5),4);assert.equal(wrapSlideIndex(5,5),0);assert.equal(wrapSlideIndex(0,0),0);
- const state={paused:false,hovered:false,hidden:false,inView:true,count:5};
- assert.equal(canAutoAdvance(state),true);
- for(const k of ['paused','hovered','hidden'])assert.equal(canAutoAdvance({...state,[k]:true}),false);
- assert.equal(canAutoAdvance({...state,inView:false}),false);assert.equal(canAutoAdvance({...state,count:1}),false);
+test('autoplay wraps, ignores hover and only pauses on explicit request, hidden tab or article keyboard focus',()=>{
+ assert.equal(NEWS_SLIDE_INTERVAL,5000);assert.equal(wrapSlideIndex(-1,5),4);assert.equal(wrapSlideIndex(5,5),0);assert.equal(wrapSlideIndex(0,0),0);
+ const state={paused:false,articleFocused:false,hidden:false,count:5};
+ assert.equal(canAutoAdvance(state),true);assert.equal(canAutoAdvance({...state,hovered:true,inView:false}),true);
+ for(const k of ['paused','articleFocused','hidden'])assert.equal(canAutoAdvance({...state,[k]:true}),false);
+ assert.equal(canAutoAdvance({...state,count:1}),false);
+});
+test('carousel starts without interaction and continues through hover, wrap and manual navigation',()=>{
+ class Elem {
+  constructor(){this.attrs=new Map();this.listeners={};this.dataset={};this.hidden=true;this.focusVisible=false;this.slideLink=false}
+  addEventListener(type,fn){(this.listeners[type]??=[]).push(fn)}
+  emit(type,e={}){for(const fn of this.listeners[type]??[])fn(e)}
+  setAttribute(k,v){this.attrs.set(k,v)}
+  getAttribute(k){return this.attrs.get(k)}
+  removeAttribute(k){this.attrs.delete(k)}
+  toggleAttribute(k,v){if(v)this.attrs.set(k,'');else this.attrs.delete(k)}
+  querySelector(){return {textContent:'Judul berita'}}
+  closest(s){return s==='[data-news-slide]'&&this.slideLink?this:null}
+  matches(s){return s===':focus-visible'&&this.focusVisible}
+ }
+ const root=new Elem(),slides=[new Elem(),new Elem(),new Elem()],dots=[new Elem(),new Elem(),new Elem()];
+ const prev=new Elem(),next=new Elem(),toggle=new Elem(),icon=new Elem(),nav=new Elem(),status=new Elem();
+ const elements={'[data-news-prev]':prev,'[data-news-next]':next,'[data-news-toggle]':toggle,'[data-news-toggle-icon]':icon,'[data-news-controls]':nav,'[data-news-status]':status};
+ root.querySelectorAll=s=>s==='[data-news-slide]'?slides:dots;
+ root.querySelector=s=>elements[s];
+ let pending=null,clock=0;const doc=new Elem();doc.hidden=false;doc.activeElement=new Elem();
+ doc.defaultView={Element:Elem,setTimeout(fn,ms){assert.equal(ms,5000);pending=fn;return ++clock},clearTimeout(){pending=null}};
+ root.ownerDocument=doc;
+ const tick=()=>{assert.ok(pending);const fn=pending;pending=null;fn()};
+ const slider=initNewsCarousel(root);assert.equal(root.dataset.newsReady,'true');assert.equal(nav.hidden,false);assert.equal(slider.index,0);
+ root.emit('pointerenter',{pointerType:'mouse'});tick();assert.equal(slider.index,1);
+ assert.equal(slides[1].getAttribute('aria-hidden'),'false');assert.equal(slides[0].getAttribute('data-slide-exit'),'forward');
+ tick();tick();assert.equal(slider.index,0);
+ prev.emit('click');assert.equal(slider.index,2);assert.equal(slides[2].getAttribute('data-slide-enter'),'back');tick();assert.equal(slider.index,0);
+ toggle.emit('click');assert.equal(slider.paused,true);assert.equal(pending,null);
+ toggle.emit('click');tick();assert.equal(slider.index,1);
+ const articleLink=new Elem();articleLink.slideLink=true;articleLink.focusVisible=true;
+ root.emit('focusin',{target:articleLink});assert.equal(pending,null);
+ root.emit('focusout',{relatedTarget:next});tick();assert.equal(slider.index,2);
+ doc.hidden=true;doc.emit('visibilitychange');assert.equal(pending,null);
+ doc.hidden=false;doc.emit('visibilitychange');tick();assert.equal(slider.index,0);
 });
