@@ -67,6 +67,30 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
    sql`SELECT g.user_id,g.student_id,g.enabled,st.name,st.school_id,st.class_name FROM guardian_students g JOIN students st ON st.id=g.student_id ORDER BY st.name LIMIT 2000`
   ]);return c.json({accounts,links});
  });
+ // A read-only, foundation-admin-only preview of candidate users, from the current roster.
+ app.get('/api/admin/mobile-invitation-candidates',async c=>{
+  const m=c.get('member');if(m.role!=='foundation_admin')return err(c,'Akses admin yayasan diperlukan.',403);
+  const p=z.object({role:z.enum(['parent','teacher','staff']),school_id:z.string().max(80).optional()}).safeParse({role:c.req.query('role'),school_id:c.req.query('school_id')});
+  if(!p.success)return err(c,'Pilihan pengguna atau unit tidak valid.');
+  const {role,school_id}=p.data,school=school_id||null,sql=db(c.env);
+  const rows=role==='parent'?await sql`
+   SELECT st.id,st.school_id,s.name AS school_name,st.name,st.guardian_name AS account_name,st.guardian_email AS email,st.class_name AS detail,
+    EXISTS(SELECT 1 FROM "user" u WHERE lower(u.email)=lower(trim(st.guardian_email))) AS existing
+   FROM students st JOIN schools s ON s.id=st.school_id AND s.active
+   WHERE st.archived_at IS NULL AND st.status='aktif' AND (${school}::text IS NULL OR st.school_id=${school})
+   ORDER BY st.school_id,st.class_name,st.name,st.id LIMIT 5001
+  `:await sql`
+   SELECT e.id,e.school_id,s.name AS school_name,e.name,e.name AS account_name,e.email,e.position AS detail,
+    (EXISTS(SELECT 1 FROM "user" u WHERE lower(u.email)=lower(trim(e.email))) OR EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.employee_id=e.id)) AS existing,
+    EXISTS(SELECT 1 FROM employees other WHERE other.id<>e.id AND other.archived_at IS NULL AND other.status='aktif' AND lower(trim(other.email))=lower(trim(e.email)) AND nullif(trim(e.email),'') IS NOT NULL) AS employee_conflict
+   FROM employees e JOIN schools s ON s.id=e.school_id AND s.active
+   WHERE e.archived_at IS NULL AND e.status='aktif' AND (${school}::text IS NULL OR e.school_id=${school})
+   ORDER BY e.school_id,e.name,e.id LIMIT 5001
+  `;
+  if(rows.length>5000)return err(c,'Data terlalu banyak. Pilih satu unit pendidikan agar pratinjau lengkap.',400);
+  c.header('Cache-Control','no-store');
+  return c.json({rows});
+ });
  app.post('/api/admin/mobile-accounts',async c=>{
   const m=c.get('member');if(m.role!=='foundation_admin')return err(c,'Akses admin yayasan diperlukan.',403);
   const p=await parse(c,accountSchema);if(!p.success)return err(c,'Data akun atau hubungan siswa/karyawan tidak valid.');
@@ -210,3 +234,4 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
   return rows.length?c.json({event:rows[0]}):err(c,'Absensi sudah tercatat atau urutan tidak valid.',409);
  });
 }
+
