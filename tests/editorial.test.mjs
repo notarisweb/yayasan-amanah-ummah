@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseEmbed,bodyEmbeds,articlePath,articleId,jsonLd,seoTitle,seoDescription,validImage} from '../src/lib/editorial.ts';
 import {articleDocument} from '../src/lib/article.ts';
-import {archiveDocument,homeEditorial} from '../src/lib/newsViews.ts';
+import {archiveDocument,homeEditorial,newsTimeLabel} from '../src/lib/newsViews.ts';
 import {defaultSettings} from '../src/lib/settings.ts';
 import worker from '../src/worker.ts';
 const id='12345678-1234-4234-9234-123456789012';
@@ -24,3 +24,35 @@ test('legacy article image blocks render only validated local media and private 
  const invalid=String(await articleDocument({...article,body:'![Foto](https://not-local.example/test.png)'},defaultSettings,'https://example.test'+articlePath(article)));assert.doesNotMatch(invalid,/class="article-inline-image"/);
 });
 test('empty home and empty archive never link to legacy posts',async()=>{const h=String(await homeEditorial([]));assert.match(h,/Belum ada berita/);assert.doesNotMatch(h,/yayasanamanahummah\.id\//);const r=await worker.fetch(new Request('https://example.test/berita/?q=kompetensi'),{},{});assert.equal(r.status,200);assert.match(await r.text(),/Belum ada berita yang sesuai/);});
+
+import {wrapSlideIndex,canAutoAdvance,NEWS_SLIDE_INTERVAL} from '../public/news-slider.js';
+test('homepage features five slides and eight additional article cards',async()=>{
+ const items=Array.from({length:15},(_,i)=>({...article,title:'Berita '+(i+1)+' & amanah',id:'12345678-1234-4234-9234-'+String(i+1).padStart(12,'0')}));
+ const h=String(await homeEditorial(items));
+ assert.equal((h.match(/data-news-slide data-slide-index=/g)||[]).length,5);
+ assert.equal((h.match(/data-news-dot="/g)||[]).length,5);
+ assert.equal((h.match(/aria-hidden="false"/g)||[]).length,1);
+ assert.equal((h.match(/aria-hidden="true" inert/g)||[]).length,4);
+ assert.equal((h.match(/class="editorial-list-item"/g)||[]).length,4);
+ assert.equal((h.match(/class="editorial-grid-card"/g)||[]).length,8);
+ assert.equal((h.match(/class="editorial-grid-time"/g)||[]).length,8);
+ assert.match(h,/Berita 13 &amp; amanah/);assert.doesNotMatch(h,/Berita 14 &amp; amanah/);
+ assert.match(h,/data-news-controls hidden/);
+ const one=String(await homeEditorial([article]));assert.doesNotMatch(one,/data-news-carousel/);
+});
+test('publication time stays honest about dates',()=>{
+ const now=Date.parse('2026-12-21T12:00:00Z');
+ assert.equal(newsTimeLabel('2026-12-21T11:59:45Z',now),'Baru saja');
+ assert.equal(newsTimeLabel('2026-12-21T11:00:00Z',now),'1 jam lalu');
+ assert.equal(newsTimeLabel('2026-12-19T12:00:00Z',now),'2 hari lalu');
+ assert.equal(newsTimeLabel('2026-12-01T12:00:00Z',now),'1 Desember 2026');
+ assert.equal(newsTimeLabel('not a date',now),'');
+ assert.equal(newsTimeLabel('2026-12-22T12:00:00Z',now),'22 Desember 2026');
+});
+test('carousel wraps and pauses in all inactive states',()=>{
+ assert.equal(NEWS_SLIDE_INTERVAL,5500);assert.equal(wrapSlideIndex(-1,5),4);assert.equal(wrapSlideIndex(5,5),0);assert.equal(wrapSlideIndex(0,0),0);
+ const state={paused:false,hovered:false,hidden:false,inView:true,count:5};
+ assert.equal(canAutoAdvance(state),true);
+ for(const k of ['paused','hovered','hidden'])assert.equal(canAutoAdvance({...state,[k]:true}),false);
+ assert.equal(canAutoAdvance({...state,inView:false}),false);assert.equal(canAutoAdvance({...state,count:1}),false);
+});

@@ -479,3 +479,43 @@ body:not(.admin-body) .donation-amount-row small{color:#64676a}
 body:not(.admin-body) .donation-card-action:focus-visible{outline-color:#ba913e}
 .portal-page .comment-form button{background:var(--public-orange);color:#262626;border:1px solid #d4ad59}
 .portal-page .comment-form button:hover{background:var(--public-orange-hover);color:#171717}
+
+/* Homepage feature carousel: preserve the lead story's existing editorial layout. */
+.editorial-carousel{min-width:0;position:relative;align-self:start}
+.editorial-slider-stage{position:relative;display:grid;min-width:0}
+.editorial-slide{grid-area:1/1;min-width:0;align-self:start;transition:opacity .32s ease;opacity:1}
+.editorial-slide[aria-hidden=true]{visibility:hidden;opacity:0;pointer-events:none}
+.editorial-slide[aria-hidden=false]{visibility:visible;opacity:1;pointer-events:auto}
+.editorial-slider-overlay{position:absolute;inset:0 0 auto;aspect-ratio:16/9;z-index:2;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.editorial-slider-overlay[hidden]{display:none}
+.editorial-slider-arrows{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 13px;pointer-events:none}
+.editorial-slider-arrow,.editorial-slider-pause{pointer-events:auto;display:grid;place-items:center;border:1px solid #ffffff70;color:#fff;background:#171a1ccb;box-shadow:0 3px 12px #0003;cursor:pointer;transition:background .18s ease,transform .18s ease}
+.editorial-slider-arrow{width:44px;height:44px;border-radius:50%;font:400 36px/1 Arial,sans-serif;padding:0 0 3px}
+.editorial-slider-arrow:hover,.editorial-slider-pause:hover{background:#151619;transform:scale(1.04)}
+.editorial-slider-arrow:focus-visible,.editorial-slider-pause:focus-visible,.editorial-slider-dot:focus-visible{outline:3px solid #ff9d55;outline-offset:2px}
+.editorial-slider-nav{position:absolute;bottom:13px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border-radius:999px;background:#191b1ed9;border:1px solid #ffffff45;padding:4px 6px;box-shadow:0 4px 12px #0002;pointer-events:auto}
+.editorial-slider-dots{display:flex;align-items:center;justify-content:center}
+.editorial-slider-dot{display:grid;place-items:center;width:29px;height:30px;background:none;border:0;padding:0;border-radius:50%;cursor:pointer}
+.editorial-slider-dot::before{content:"";width:8px;height:8px;border-radius:99px;background:#d6d6d6;transition:width .2s,background .2s}
+.editorial-slider-dot[aria-current=true]::before{background:#ff984c;width:18px}
+.editorial-slider-pause{width:30px;height:30px;border-radius:50%;font-size:13px;font-weight:700;box-shadow:none}
+.editorial-slider-pause span{line-height:1}
+.editorial-slider-overlay button{touch-action:manipulation}
+@media(max-width:600px){
+ .editorial-slider-arrows{padding:0 9px}
+ .editorial-slider-arrow{width:38px;height:38px;font-size:31px}
+ .editorial-slider-nav{bottom:9px;padding:3px 5px}
+ .editorial-slider-dot{width:25px;height:28px}
+ .editorial-slider-pause{width:29px;height:29px}
+}
+@media(prefers-reduced-motion:reduce){.editorial-slide,.editorial-slider-arrow,.editorial-slider-dot::before,.editorial-slider-pause{transition:none}}
+/* Dense, image-first news grid with two lines of headline and an actual publication date. */
+.editorial-more .editorial-grid{grid-template-columns:repeat(4,minmax(0,1fr));column-gap:20px;row-gap:23px}
+.editorial-more .editorial-grid-card{min-width:0;padding:0;border:0;display:flex;flex-direction:column;gap:0}
+.editorial-more .grid-image{border-radius:9px;background:#eceff0;margin:0 0 11px}
+.editorial-more .editorial-grid-card h3{font-size:clamp(15px,1.4vw,19px);font-weight:680;line-height:1.38;letter-spacing:-.018em;margin:0 0 5px;min-width:0}
+.editorial-more .editorial-grid-card h3 a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;min-height:2.76em}
+.editorial-more .editorial-grid-card h3 a:hover{color:var(--editorial-accent,#b45d22)}
+.editorial-more .editorial-grid-time{font-size:13px;color:#666b70;line-height:1.4;display:block}
+@media(max-width:850px){.editorial-more .editorial-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:15px;row-gap:20px}.editorial-more .editorial-grid-card h3{font-size:16px}}
+@media(max-width:430px){.editorial-more .editorial-grid{gap:17px 12px}.editorial-more .grid-image{border-radius:7px;margin-bottom:8px}.editorial-more .editorial-grid-card h3{font-size:14px}.editorial-more .editorial-grid-time{font-size:12px}}

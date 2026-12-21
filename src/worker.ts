@@ -65,7 +65,7 @@ app.get('/',async c=>{
  const res=await c.env.ASSETS.fetch(c.req.raw);if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return res;
  // A short-lived browser cache and edge cache for anonymous HTML keep repeated reads light.
  let text=await res.text();const origin=new URL(c.req.url).origin;
- try{const items=await latestPosts(c.env);const editorial=String(await homeEditorial(items));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
+ try{const items=await latestPosts(c.env,13);const editorial=String(await homeEditorial(items));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
  catch{/* The static page displays an empty feed if the database cannot be reached. */}
  text=text.replace('<!--canonical-home-->','<link rel="canonical" href="'+origin+'/">');
  const headers=new Headers(res.headers);headers.delete('content-length');headers.delete('content-encoding');headers.delete('etag');headers.set('Cache-Control','public, max-age=60');headers.set('X-Content-Type-Options','nosniff');
