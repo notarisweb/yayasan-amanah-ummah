@@ -3,15 +3,20 @@ import {ArrowUpRight,HeartHandshake} from 'lucide-react';
 import {rupiah} from '../lib/donations';
 import '../styles/donation.css';
 const base='https://amanah-ummah-crowdfunding.nhawari71.workers.dev';
+// Original versions of the two legacy WordPress campaign thumbnails, as used by Amanah Berbagi metadata.
+const legacyImageBase='https://donasi.yayasanamanahummah.id/wp-content/uploads/2026/04/';
+const originalImages:Record<string,string>=Object.fromEntries([2,3].map(n=>[legacyImageBase+'Yayasan-Amanah-Ummah-Surakarta-'+n+'-scaled-300x300.png',legacyImageBase+'Yayasan-Amanah-Ummah-Surakarta-'+n+'-scaled.png']));
 type Campaign={slug:string;title:string;category:string;summary:string;image:string;goal:number;raised:number;status:'active'|'closed'};
 function Card({c,home=false}:{c:Campaign;home?:boolean}){
-  const[bad,B]=useState(false);
+  const[bad,B]=useState(false),[useThumbnail,setUseThumbnail]=useState(false);
   const progress=Math.min(100,Math.max(0,100*c.raised/c.goal));
-  const src=c.image?.startsWith('/')?base+c.image:c.image;
+  const thumbnail=c.image?.startsWith('/')?base+c.image:c.image;
+  const src=home&&!useThumbnail&&originalImages[thumbnail]?originalImages[thumbnail]:thumbnail;
+  const onImageError=()=>{if(src!==thumbnail){setUseThumbnail(true)}else{B(true)}};
   return <article className="donation-card">
     <a className="donation-card-action" href={base+'/campaign/'+encodeURIComponent(c.slug)}>
       <div className="donation-card-media">
-        {!bad&&src?<>{home&&<img className="donation-cover-ambient" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>}<img className="donation-cover" src={src} alt={c.title} loading="lazy" decoding="async" onError={()=>B(true)}/></>:<div className="donation-image-fallback"><HeartHandshake size={48}/></div>}
+        {!bad&&src?<>{home&&<img className="donation-cover-ambient" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>}<img className="donation-cover" src={src} alt={c.title} loading="lazy" decoding="async" onError={onImageError}/></>:<div className="donation-image-fallback"><HeartHandshake size={48}/></div>}
         <span className={'donation-tag '+(c.status==='closed'?'ended':'')}>{c.status==='closed'?'Berakhir':c.category}</span>
       </div>
       <div className="donation-card-copy">
