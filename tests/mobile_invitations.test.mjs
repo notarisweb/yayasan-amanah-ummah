@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildInvitationCandidates,invitationCsv} from '../src/lib/mobileInvitations.ts';
+import {buildInvitationCandidates,invitationCsv,rosterIdentity,matchesRosterIdentity} from '../src/lib/mobileInvitations.ts';
 const person=(id,email,account_name='Wali Demo',extra={})=>({id,school_id:'unit-1',school_name:'Unit 1',name:'Siswa '+id,account_name,email,detail:'1A',existing:false,...extra});
 test('same verified roster email/name groups siblings across schools once',()=>{
  const result=buildInvitationCandidates([person('a','WALI@example.org'),person('b',' wali@example.org ','  Wali  Demo ',{school_id:'unit-2'})],'parent');
@@ -21,4 +21,16 @@ test('more than 20 linked children requires manual review',()=>{
 test('CSV exports only successful invitations and escapes spreadsheet formulas',()=>{
  const csv=invitationCsv([{name:'=malicious()',email:'a@example.org',role:'parent',activationUrl:'https://example.org/#token=abc',expiresAt:'2026-12-22'},{name:'Failed',email:'b@example.org',role:'teacher',error:'already exists'}]);
  assert.ok(csv.includes('"\'=malicious()"'));assert.ok(csv.includes('https://example.org/#token=abc'));assert.ok(!csv.includes('Failed'));
+});
+
+test('staff identity is taken from selected roster record and normalized',()=>{
+ const identity=rosterIdentity('  Guru  Contoh ',' EMAIL@EXAMPLE.ORG ');
+ assert.deepEqual(identity,{name:'Guru Contoh',email:'email@example.org'});
+ assert.ok(matchesRosterIdentity({},identity));
+ assert.ok(matchesRosterIdentity({name:' Guru Contoh ',email:'EMAIL@example.org'},identity));
+});
+test('staff invite detects changed name or email instead of using stale form identity',()=>{
+ const identity=rosterIdentity('Guru Contoh','email@example.org');
+ assert.equal(matchesRosterIdentity({name:'Nama Lain',email:'email@example.org'},identity),false);
+ assert.equal(matchesRosterIdentity({name:'Guru Contoh',email:'different@example.org'},identity),false);
 });

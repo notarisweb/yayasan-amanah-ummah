@@ -10,6 +10,12 @@ export type InvitationCandidate={
 };
 const clean=(s:string|null|undefined)=>(s||'').trim().replace(/\s+/g,' ');
 const normalizedEmail=(s:string|null|undefined)=>(s||'').trim().toLowerCase();
+export function rosterIdentity(name:string|null|undefined,email:string|null|undefined){
+ return {name:clean(name),email:normalizedEmail(email)};
+}
+export function matchesRosterIdentity(expected:{name?:string;email?:string},current:{name:string;email:string}){
+ return (!expected.name||clean(expected.name)===current.name)&&(!expected.email||normalizedEmail(expected.email)===current.email);
+}
 const validEmail=(e:string)=>e.length<=160&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 export function buildInvitationCandidates(rows:InvitationSource[],role:InvitationRole):InvitationCandidate[]{
  const groups=new Map<string,InvitationSource[]>();
@@ -20,7 +26,7 @@ export function buildInvitationCandidates(rows:InvitationSource[],role:Invitatio
   groups.get(key)!.push(row);
  }
  return [...groups].map(([key,people])=>{
-  const name=clean(people[0].account_name),email=normalizedEmail(people[0].email);
+  const {name,email}=rosterIdentity(people[0].account_name,people[0].email);
   const names=new Set(people.map(p=>clean(p.account_name).toLowerCase()));
   let reason:string|null=null;
   if(!validEmail(email))reason='Email belum diisi atau tidak valid';

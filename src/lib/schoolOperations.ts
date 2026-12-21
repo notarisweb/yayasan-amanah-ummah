@@ -2,6 +2,7 @@ import type {Hono} from 'hono';
 import {neon} from '@neondatabase/serverless';
 import {z} from 'zod';
 import {makeAuth} from './auth';
+import {rosterIdentity,matchesRosterIdentity} from './mobileInvitations';
 import type {Env,Member} from '../worker';
 import {pushConfigured,wakePush} from './notifications';
 export type MobileMember={userId:string;sessionId:string;name:string;role:'parent'|'teacher'|'staff';employeeId:string|null;schoolId:string|null};
@@ -14,7 +15,7 @@ const studentEvent=z.enum(['arrived','in_class','ready','picked_up','absent']);
 const employeeEvent=z.enum(['check_in','check_out']);
 const time=z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const scheduleSchema=z.object({id:z.uuid().optional(),school_id:str(80),employee_id:z.uuid(),class_name:str(100),subject:str(120),weekday:z.coerce.number().int().min(1).max(7),starts_at:time,ends_at:time,room:z.string().trim().max(100).default(''),active:z.boolean().default(true)}).refine(d=>d.ends_at>d.starts_at,'Jam selesai harus setelah jam mulai');
-const accountSchema=z.object({name:str(100),email:z.email().max(160).transform(v=>v.toLowerCase()),role:z.enum(['parent','teacher','staff']),employee_id:z.uuid().nullable().optional(),student_ids:z.array(z.uuid()).max(20).default([])}).refine(d=>d.role==='parent'?!d.employee_id&&d.student_ids.length>0:!!d.employee_id&&d.student_ids.length===0);
+const accountSchema=z.object({name:str(100).optional(),email:z.email().max(160).transform(v=>v.toLowerCase()).optional(),role:z.enum(['parent','teacher','staff']),employee_id:z.uuid().nullable().optional(),student_ids:z.array(z.uuid()).max(20).default([])}).refine(d=>d.role==='parent'?!d.employee_id&&d.student_ids.length>0&&!!d.name&&!!d.email:!!d.employee_id&&d.student_ids.length===0);
 const canSchool=(m:Member,id:string)=>m.role==='foundation_admin'||m.school_id===id;
 const parse=async<T extends z.ZodType>(c:any,s:T)=>s.safeParse(await c.req.json().catch(()=>null));
 const safeSource='https://yayasanamanahummah.id/';
@@ -96,10 +97,24 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
   const p=await parse(c,accountSchema);if(!p.success)return err(c,'Data akun atau hubungan siswa/karyawan tidak valid.');
   const d=p.data,sql=db(c.env),studentIds=[...new Set(d.student_ids)],userId=crypto.randomUUID(),accountId=crypto.randomUUID();
   if(studentIds.length){const v=await sql`SELECT id FROM students WHERE id=ANY(${studentIds}::uuid[]) AND status='aktif'`;if(v.length!==studentIds.length)return err(c,'Siswa tidak aktif atau tidak ditemukan.');}
-  if(d.employee_id){const v=await sql`SELECT id FROM employees WHERE id=${d.employee_id}::uuid AND status='aktif'`;if(!v.length)return err(c,'Karyawan tidak aktif atau tidak ditemukan.');}
+  let name=d.name||'',email=d.email||'';
+  if(d.employee_id){
+   const [employee]=await sql`SELECT e.name,e.email,
+     EXISTS(SELECT 1 FROM employees other WHERE other.id<>e.id AND other.archived_at IS NULL AND other.status='aktif' AND lower(trim(other.email))=lower(trim(e.email)) AND nullif(trim(e.email),'') IS NOT NULL) AS duplicate_email
+    FROM employees e JOIN schools s ON s.id=e.school_id AND s.active
+    WHERE e.id=${d.employee_id}::uuid AND e.status='aktif' AND e.archived_at IS NULL`;
+   if(!employee)return err(c,'Karyawan tidak aktif atau tidak ditemukan.');
+   const identity=rosterIdentity(employee.name,employee.email);
+   const currentName=str(100).safeParse(identity.name);
+   const currentEmail=z.email().max(160).safeParse(identity.email);
+   if(!currentName.success||!currentEmail.success)return err(c,'Lengkapi nama dan email yang valid di Data Guru & Karyawan terlebih dahulu.');
+   if(employee.duplicate_email)return err(c,'Email terdaftar pada lebih dari satu karyawan. Periksa Data Guru & Karyawan.',409);
+   if(!matchesRosterIdentity(d,identity))return err(c,'Data guru atau karyawan telah berubah. Muat ulang calon pengguna.',409);
+   name=currentName.data;email=currentEmail.data;
+  }
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),hash=await digest(token);
   const result=await sql`WITH u AS (
-   INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") SELECT ${userId},${d.name},${d.email},false,now(),now()
+   INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") SELECT ${userId},${name},${email},false,now(),now()
    WHERE (${d.employee_id||null}::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM mobile_profiles p WHERE p.employee_id=${d.employee_id||null}::uuid))
    ON CONFLICT(email) DO NOTHING RETURNING id
   ), a AS (
@@ -110,7 +125,10 @@ export function registerSchoolOperations(app:App,rate:(c:any,scope:string,max:nu
    INSERT INTO guardian_students(user_id,student_id,linked_by) SELECT profile.user_id,unnest(${studentIds}::uuid[]),${m.userId} FROM profile RETURNING user_id
   ) INSERT INTO "verification"(id,identifier,value,"expiresAt","createdAt","updatedAt")
     SELECT a.id,'mobile-activation:v1',${hash},now()+interval '24 hours',now(),now() FROM a RETURNING id,"expiresAt"`;
-  if(!result.length)return err(c,'Email atau karyawan sudah memiliki akun. Gunakan akun yang sudah ada.',409);
+  if(!result.length){
+   if(d.employee_id){const linked=await sql`SELECT 1 FROM mobile_profiles WHERE employee_id=${d.employee_id}::uuid`;if(linked.length)return err(c,'Guru atau karyawan ini sudah memiliki akun aplikasi. Gunakan akun yang sudah ada.',409);}
+   return err(c,'Email ini sudah terdaftar. Gunakan akun yang sudah ada.',409);
+  }
   await sql`INSERT INTO audit_log(actor,action,target) VALUES(${m.userId},'mobile.invite',${userId})`;
   return c.json({ok:true,activationUrl:new URL('/activate-admin/#token='+token,c.req.url).href,expiresAt:result[0].expiresAt??result[0]["expiresAt"]},201);
  });
