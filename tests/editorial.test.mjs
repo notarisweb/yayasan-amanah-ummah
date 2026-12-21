@@ -91,3 +91,39 @@ test('carousel starts without interaction and continues through hover, wrap and 
  doc.hidden=true;doc.emit('visibilitychange');assert.equal(pending,null);
  doc.hidden=false;doc.emit('visibilitychange');tick();assert.equal(slider.index,0);
 });
+
+import {homepageNewsGroups,portalHeader} from '../src/lib/newsViews.ts';
+import {featuredNewsSettingsSchema,websiteSettingsSchema,settingsSchema,readSettings,officialLogo} from '../src/lib/settings.ts';
+test('manual slider order is exact, supports older items and does not duplicate cards',async()=>{
+ const recent=Array.from({length:17},(_,i)=>({...article,id:'12345678-1234-4234-9234-'+String(i+1).padStart(12,'0'),title:'Berita terbaru '+(i+1)}));
+ const old={...article,id:'12345678-1234-4234-9234-999999999999',title:'Berita lama pilihan'};
+ const selected=[old,recent[2],recent[0]];
+ const group=homepageNewsGroups(recent,selected);
+ assert.deepEqual(group.featured.map(p=>p.id),selected.map(p=>p.id));assert.equal(group.others.length,4);assert.equal(group.more.length,8);
+ assert.deepEqual(group.others.map(p=>p.id),[recent[1],recent[3],recent[4],recent[5]].map(p=>p.id));
+ assert.equal(new Set([...group.featured,...group.others,...group.more].map(p=>p.id)).size,15);
+ const h=String(await homeEditorial(recent,selected));
+ assert.equal((h.match(/data-news-slide data-slide-index=/g)||[]).length,3);
+ assert.ok(h.indexOf('Berita lama pilihan')<h.indexOf('Berita terbaru 3'));
+ assert.match(h,/aria-label="1 dari 3" aria-hidden="false"/);
+ assert.equal(homepageNewsGroups(recent).featured.length,5);
+ assert.equal(homepageNewsGroups(recent,[]).more.length,8);
+});
+test('featured news schema limits distinct published IDs and settings scopes cannot overwrite it',()=>{
+ const ids=Array.from({length:6},(_,i)=>'12345678-1234-4234-9234-'+String(i+1).padStart(12,'0'));
+ assert.equal(featuredNewsSettingsSchema.safeParse({featured_news_ids:ids.slice(0,5)}).success,true);
+ assert.equal(featuredNewsSettingsSchema.safeParse({featured_news_ids:[]}).success,true);
+ for(const v of [ids,[ids[0],ids[0]],['bad']])assert.equal(featuredNewsSettingsSchema.safeParse({featured_news_ids:v}).success,false);
+ assert.equal(featuredNewsSettingsSchema.safeParse({featured_news_ids:[],tagline:'Unauthorized'}).success,false);
+ const patch=websiteSettingsSchema.parse({...defaultSettings,featured_news_ids:ids.slice(0,2)});assert.ok(!('featured_news_ids' in patch));
+ const {featured_news_ids,...legacy}=defaultSettings;assert.deepEqual(readSettings(legacy).featured_news_ids,[]);
+ assert.equal(settingsSchema.safeParse({...defaultSettings,logo_url:officialLogo}).success,true);
+ assert.equal(settingsSchema.safeParse({...defaultSettings,logo_url:'/api/admin/private'}).success,false);
+});
+test('featured-news API fails closed without authorization and logo/tagline are in server-rendered headers',async()=>{
+ for(const method of ['GET','POST']){
+ const r=await worker.fetch(new Request('https://example.test/api/admin/featured-news',{method,headers:{'Content-Type':'application/json'},...(method==='POST'?{body:'{"featured_news_ids":[]}'}:{})}),{},{});
+ assert.equal(r.status,503);
+ }
+ const h=String(await portalHeader(defaultSettings));assert.match(h,/src="\/logo-au\.png"/);assert.match(h,/Berkhidmat untuk Kemajuan Umat\./);
+});

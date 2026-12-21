@@ -9,6 +9,7 @@ export const navGroups:NavGroup[]=[
  {id:'publication',label:'Publikasi',icon:Newspaper,items:[
   {id:'pages',label:'CMS Halaman',icon:LayoutDashboard,foundationOnly:true},
   {id:'posts',label:'CMS Berita',icon:Newspaper},
+  {id:'featured-news',label:'Slider Beranda',icon:Images,foundationOnly:true},
   {id:'news-comments',label:'Komentar Berita',icon:MessageSquare},
   {id:'media',label:'Pustaka Media',icon:Images},
  ]},

@@ -1,7 +1,7 @@
 export const source = 'https://yayasanamanahummah.id/';
 export const foundation = {
   name:'Yayasan Amanah Ummah Surakarta',
-  tagline:'Bergerak karena iman, berbagi untuk kemanusiaan.',
+  tagline:'Berkhidmat untuk Kemajuan Umat.',
   description:'Yayasan berlandaskan nilai Islam yang berkhidmat melalui pendidikan, dakwah, kepedulian sosial, dan pemberdayaan ekonomi masyarakat.',
   address:'Kenteng RT 4 RW 7, Semanggi, Pasar Kliwon, Surakarta',
   email:'info@yayasanamanahummah.id',phone:'085111023710',phone2:'089510104090',

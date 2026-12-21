@@ -1,5 +1,5 @@
 import {html,raw} from 'hono/html';
-import type {SiteSettings} from './settings';
+import {officialLogo,type SiteSettings} from './settings';
 import {type EditorialItem,articlePath,archiveHref,dateText,dateIso,itemHref,validImage,jsonLd} from './editorial';
 export function newsImage(p:EditorialItem,high=false){
  const image=validImage(p.image_url||p.image);
@@ -33,14 +33,19 @@ export function newsGridCard(p:EditorialItem){
  const date=p.published_at||p.created_at,iso=dateIso(date),label=newsTimeLabel(date);
  return html`<article class="editorial-grid-card"><a class="grid-image" href="${itemHref(p)}" aria-label="${p.title}">${newsImage(p)}</a><h3><a href="${itemHref(p)}">${p.title}</a></h3>${iso&&label?html`<time class="editorial-grid-time" datetime="${iso}" title="${dateText(date)}">${label}</time>`:''}</article>`;
 }
-export function homeEditorial(items:EditorialItem[]){
- const list=items;
- const lead=list[0],featured=list.slice(0,5),others=list.slice(1,5),more=list.slice(5,13);
+export function homepageNewsGroups(items:EditorialItem[],chosen:EditorialItem[]=[]){
+ const unique=Array.from(new Map(chosen.map(p=>[p.id,p])).values()).slice(0,5);
+ if(!unique.length)return {featured:items.slice(0,5),others:items.slice(1,5),more:items.slice(5,13)};
+ const ids=new Set(unique.map(p=>p.id));const remaining=items.filter(p=>!ids.has(p.id));
+ return {featured:unique,others:remaining.slice(0,4),more:remaining.slice(4,12)};
+}
+export function homeEditorial(items:EditorialItem[],chosen:EditorialItem[]=[]){
+ const {featured,others,more}=homepageNewsGroups(items,chosen);const lead=featured[0];
  return html`<div class="editorial-heading"><div><p class="section-kicker">Kabar Yayasan</p><h1>Berita &amp; informasi</h1></div><a class="editorial-read" href="/berita/">Semua berita <span aria-hidden="true">↗</span></a></div>
  ${!lead?html`<div class="editorial-empty"><p>Belum ada berita yang tersedia.</p></div>`:html`<div class="editorial-feature">${leadSlider(featured)}<section class="editorial-side"><div class="side-heading"><h2>Berita terbaru</h2><span></span></div>${others.length?others.map(newsListItem):html`<p class="editorial-empty">Belum ada artikel lain.</p>`}<a class="side-all" href="/berita/">Lihat arsip berita <span>→</span></a></section></div>
   ${more.length?html`<section class="editorial-more"><div class="side-heading"><h2>Informasi lainnya</h2><span></span></div><div class="editorial-grid">${more.map(newsGridCard)}</div></section>`:''}`}`;
 }
-export function portalHeader(s:SiteSettings){return html`<header class="portal-header"><div class="portal-top"><div class="wrap"><span>${s.location}</span><a href="${s.humas_whatsapp}">Hubungi humas ↗</a></div></div><div class="wrap portal-masthead"><a class="portal-brand" href="/">${s.logo_url?html`<img src="${s.logo_url}" alt="" referrerpolicy="no-referrer">`:html`<span class="portal-mark">AU</span>`}<span><strong>${s.brand_name}</strong><small>YAYASAN · PENDIDIKAN &amp; UMAT</small></span></a><form class="portal-search" action="/berita/" method="get"><label class="sr-only" for="portal-q">Cari berita</label><input id="portal-q" type="search" name="q" maxlength="100" placeholder="Cari berita atau informasi"><button type="submit" aria-label="Cari berita">Cari</button></form><a class="portal-ppdb" href="/ppdb/">PPDB Online ↗</a></div><nav class="portal-nav" aria-label="Navigasi"><div class="wrap"><a href="/">Beranda</a><a href="/berita/">Berita</a>${['Pendidikan','Dakwah','Kemanusiaan','Ekonomi'].map(cat=>html`<a href="${archiveHref('',cat)}">${cat}</a>`)}<a href="/#sekolah">Unit sekolah</a><a href="/#profil">Profil</a><a href="/donasi/">Donasi</a></div></nav></header>`}
+export function portalHeader(s:SiteSettings){return html`<header class="portal-header"><div class="portal-top"><div class="wrap"><span>${s.location}</span><a href="${s.humas_whatsapp}">Hubungi humas ↗</a></div></div><div class="wrap portal-masthead"><a class="portal-brand" href="/"><img class="au-brand-logo" src="${s.logo_url||officialLogo}" alt="" referrerpolicy="no-referrer"><span><strong>${s.brand_name}</strong><small>${s.tagline}</small></span></a><form class="portal-search" action="/berita/" method="get"><label class="sr-only" for="portal-q">Cari berita</label><input id="portal-q" type="search" name="q" maxlength="100" placeholder="Cari berita atau informasi"><button type="submit" aria-label="Cari berita">Cari</button></form><a class="portal-ppdb" href="/ppdb/">PPDB Online ↗</a></div><nav class="portal-nav" aria-label="Navigasi"><div class="wrap"><a href="/">Beranda</a><a href="/berita/">Berita</a>${['Pendidikan','Dakwah','Kemanusiaan','Ekonomi'].map(cat=>html`<a href="${archiveHref('',cat)}">${cat}</a>`)}<a href="/#sekolah">Unit sekolah</a><a href="/#profil">Profil</a><a href="/donasi/">Donasi</a></div></nav></header>`}
 export function portalFooter(s:SiteSettings){return html`<footer class="portal-footer"><div class="wrap"><div><strong>${s.full_name}</strong><p>${s.tagline}</p></div><div><p>${s.address}</p><a href="mailto:${s.email}">${s.email}</a> · <a href="${s.humas_whatsapp}">Humas yayasan</a></div></div></footer>`}
 export function archiveDocument(s:SiteSettings,items:EditorialItem[],q:string,category:string,page:number,hasNext:boolean,canonical:string,categories:string[],tag=''){
  const title=q?'Hasil pencarian: '+q:tag?'Tag: '+tag:category?'Berita '+category:'Berita & Informasi';

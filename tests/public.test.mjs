@@ -15,7 +15,7 @@ test('no fake admission dates or fees in knowledge',()=>{assert.match(knowledge.
 
 test('activation cannot run without database and auth credentials',async()=>{const r=await req('/api/activate-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'a'.repeat(64),password:'example-not-a-real-password'})});assert.equal(r.status,503)});
 
-test('site settings expose safe original defaults when there is no database',async()=>{const r=await req('/api/public/settings');assert.equal(r.status,200);const d=await r.json();assert.equal(d.settings.brand_name,'Amanah Ummah');assert.equal(d.settings.logo_url,'')});
+test('site settings expose safe original defaults when there is no database',async()=>{const r=await req('/api/public/settings');assert.equal(r.status,200);const d=await r.json();assert.equal(d.settings.brand_name,'Amanah Ummah');assert.equal(d.settings.logo_url,'/logo-au.png');assert.equal(d.settings.tagline,'Berkhidmat untuk Kemajuan Umat.')});
 test('invalid or unpublished article cannot render without database',async()=>{const r=await req('/berita/not-valid/');assert.equal(r.status,404);assert.match(await r.text(),/Berita tidak ditemukan/)});
 test('public article endpoint rejects unknown article',async()=>{const r=await req('/api/public/posts/not-valid');assert.equal(r.status,404)});
 test('change website settings is fail-closed without auth',async()=>{const r=await req('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(r.status,503)});

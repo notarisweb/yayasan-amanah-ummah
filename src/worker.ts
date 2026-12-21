@@ -10,7 +10,7 @@ import {z} from 'zod';
 import {schools,knowledge,foundation} from './lib/content';
 import {makeAuth} from './lib/auth';
 import {hashPassword} from 'better-auth/crypto';
-import {defaultSettings,readSettings,websiteSettingsSchema,postImageSchema,type SiteSettings} from './lib/settings';
+import {defaultSettings,readSettings,websiteSettingsSchema,featuredNewsSettingsSchema,officialLogo,postImageSchema,type SiteSettings} from './lib/settings';
 import {articleDocument,type Article} from './lib/article';
 import {countArticleView} from './lib/articleViews';
 import {approvedComments,registerPublicNewsComments,registerAdminNewsComments,tagsSchema} from './lib/newsEngagement';
@@ -50,13 +50,18 @@ app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrato
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
-app.get('/api/public/settings',async c=>c.json({settings:{...await publicSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[]}}));
+app.get('/api/public/settings',async c=>c.json({settings:{...await publicSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[],featured_news_ids:[]}}));
 app.get('/donasi',c=>c.redirect(crowdfundingUrl,302));
 app.get('/donasi/',c=>c.redirect(crowdfundingUrl,302));
 // Public editorial routes use only published content; legacy UUID article URLs redirect to the canonical slug.
 async function latestPosts(e:Env,limit=12):Promise<EditorialItem[]>{
  if(!e.DATABASE_URL)return [];
  return await db(e)`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.tags,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT ${limit}` as EditorialItem[];
+}
+async function publishedFeaturedPosts(e:Env,ids:string[]):Promise<EditorialItem[]>{
+ if(!e.DATABASE_URL||!ids.length)return [];
+ const rows=await db(e)`SELECT p.id,p.title,p.category,p.summary,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.tags,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' AND p.id=ANY(${ids}::uuid[])` as EditorialItem[];
+ const byId=new Map(rows.map(p=>[p.id,p]));return ids.flatMap(id=>{const post=byId.get(id);return post?[post]:[]});
 }
 app.get('/api/public/posts',async c=>c.json({posts:await latestPosts(c.env,30)}));
 async function getPublishedPost(e:Env,id:string){if(!e.DATABASE_URL||!z.uuid().safeParse(id).success)return null;const rows=await db(e)`SELECT p.id,p.title,p.category,p.summary,p.body,p.image_url,p.image_alt,p.created_at,p.updated_at,p.published_at,p.seo_title,p.seo_description,p.tags,p.comments_enabled,p.view_count::text AS view_count,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.id=${id}::uuid AND p.status='published'`;return (rows[0] as Article|undefined)||null}
@@ -65,7 +70,7 @@ app.get('/',async c=>{
  const res=await c.env.ASSETS.fetch(c.req.raw);if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return res;
  // A short-lived browser cache and edge cache for anonymous HTML keep repeated reads light.
  let text=await res.text();const origin=new URL(c.req.url).origin;
- try{const items=await latestPosts(c.env,13);const editorial=String(await homeEditorial(items));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
+ try{const [items,settings]=await Promise.all([latestPosts(c.env,17),publicSettings(c.env)]);const chosen=await publishedFeaturedPosts(c.env,settings.featured_news_ids).catch(()=>[]);const editorial=String(await homeEditorial(items,chosen));text=text.replace(/<!--editorial-start-->[\s\S]*?<!--editorial-end-->/,()=> '<!--editorial-start-->'+editorial+'<!--editorial-end-->')}
  catch{/* The static page displays an empty feed if the database cannot be reached. */}
  text=text.replace('<!--canonical-home-->','<link rel="canonical" href="'+origin+'/">');
  const headers=new Headers(res.headers);headers.delete('content-length');headers.delete('content-encoding');headers.delete('etag');headers.set('Cache-Control','public, max-age=60');headers.set('X-Content-Type-Options','nosniff');
@@ -337,8 +342,25 @@ async function saveSettingScope(sql:ReturnType<typeof db>,m:Member,patch:Partial
 app.post('/api/admin/settings',async c=>{
  const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
  const p=await data(c,websiteSettingsSchema);if(!p.success)return error(c,'Pengaturan website tidak valid.');
- if(!(await Promise.all([p.data.logo_url,p.data.hero_image_url].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media publik tidak valid.',403);
+ if(!(await Promise.all([p.data.logo_url,p.data.hero_image_url].map(v=>v===officialLogo?true:mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Media publik tidak valid.',403);
  return c.json({ok:true,settings:await saveSettingScope(db(c.env),m,p.data,'settings.save')});
+});
+// Global homepage curation is restricted to enabled foundation administrators.
+app.get('/api/admin/featured-news',async c=>{
+ const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ const page=Number(c.req.query('page')||1);if(!Number.isSafeInteger(page)||page<1||page>10000)return error(c,'Halaman tidak valid.');
+ const q=(c.req.query('q')||'').trim().slice(0,160),sql=db(c.env);
+ const [settings,rows]=await Promise.all([getSettings(c.env),sql`SELECT p.id,p.title,p.category,p.image_url,p.image_alt,p.created_at,p.published_at,s.name AS school_name FROM posts p LEFT JOIN schools s ON s.id=p.school_id WHERE p.status='published' AND (${q}='' OR strpos(lower(concat_ws(' ',p.title,p.category,s.name)),lower(${q}))>0) ORDER BY COALESCE(p.published_at,p.created_at) DESC,p.id DESC LIMIT 31 OFFSET ${(page-1)*30}`]);
+ const selected=await publishedFeaturedPosts(c.env,settings.featured_news_ids);
+ return c.json({ids:settings.featured_news_ids,selected,posts:rows.slice(0,30),page,hasNext:rows.length>30});
+});
+app.post('/api/admin/featured-news',async c=>{
+ const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
+ const p=await data(c,featuredNewsSettingsSchema);if(!p.success)return error(c,'Pilih maksimal lima berita berbeda yang telah terbit.');
+ const ids=p.data.featured_news_ids,selected=await publishedFeaturedPosts(c.env,ids);
+ if(selected.length!==ids.length)return error(c,'Salah satu berita sudah tidak terbit atau tidak ditemukan. Hapus berita tersebut dan coba kembali.',409);
+ const settings=await saveSettingScope(db(c.env),m,p.data,'featured_news.save');
+ return c.json({ok:true,ids:settings.featured_news_ids,selected});
 });
 // Donation writes retired; historical database tables remain intact.
 app.all('/api/admin/donations/*',c=>error(c,'Pengelolaan donasi dipindahkan ke website crowdfunding.',410));
