@@ -8,7 +8,7 @@ export const foundation = {
   whatsapp:'https://wa.me/6285111023710',donate:'https://donasi.yayasanamanahummah.id/',
   logo:'https://yayasanamanahummah.id/wp-content/uploads/2026/02/cropped-upscalemedia-transformed-2.png',
 };
-export type School={id:string;name:string;level:string;location:string;website:string|null;phone?:string|null;description?:string|null};
+export type School={id:string;name:string;level:string;location:string;website:string|null;phone?:string|null;description?:string|null;logo_url?:string|null;photo_url?:string|null};
 export const schools:School[]=[
 {id:'ra-1',name:'RA Amanah Ummah 1 Laweyan',level:'RA',location:'Laweyan, Surakarta',website:'https://ra1.yayasanamanahummah.id/',phone:'085100035958'},
 {id:'ra-2',name:'RA Amanah Ummah 2 Plesungan',level:'RA',location:'Plesungan, Karanganyar',website:'https://ra2.yayasanamanahummah.id/',phone:'085702437943'},

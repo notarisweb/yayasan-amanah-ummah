@@ -19,6 +19,7 @@ import {archiveDocument,homeEditorial} from './lib/newsViews';
 import {askGemini,geminiFallbackMessage} from './lib/gemini';
 import {sendPendingPush,wakePush,pushConfigured,verifyPushProvider} from './lib/notifications';
 import {registerMediaStorage,mediaReferenceAllowed,type MediaBucket} from './lib/mediaStorage';
+import {schoolMediaSchema} from './lib/schoolMedia';
 export type Env={FONNTE_TOKEN?:string;MEDIA_PUBLIC?:MediaBucket;MEDIA_PRIVATE?:MediaBucket;FCM_DIAGNOSTIC_ENABLED?:string;FCM_PROJECT_ID?:string;FCM_SERVICE_ACCOUNT_JSON?:string;DATABASE_URL?:string;BETTER_AUTH_SECRET?:string;BETTER_AUTH_URL?:string;GEMINI_API_KEY?:string;GEMINI_MODEL?:string;PPDB_ENABLED?:string;ASSETS:{fetch:(req:Request)=>Promise<Response>}};
 export type Member={role:'foundation_admin'|'school_admin';school_id:string|null;userId:string;name:string};
 import {registerSchoolOperations,type MobileMember} from './lib/schoolOperations';
@@ -48,7 +49,7 @@ const requestSize=(path:string)=>/^\/api\/public\/posts\/[^/]+\/comments$/.test(
 app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
 app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
-app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT id,name,level,location,website,phone,description FROM schools WHERE active=true ORDER BY level,name`;return c.json({schools:rows})});
+app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT u.id,u.name,u.level,u.location,u.website,u.phone,u.description,ss.content->'school_media'->u.id->>'logo_url' AS logo_url,ss.content->'school_media'->u.id->>'photo_url' AS photo_url FROM schools u LEFT JOIN site_settings ss ON ss.id='foundation' WHERE u.active=true ORDER BY u.level,u.name`;return c.json({schools:rows})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
 app.get('/api/public/settings',async c=>c.json({settings:{...await publicSettings(c.env),donation_enabled:false,donation_qris_url:'',donation_admin_whatsapp:'',donation_campaigns:[],featured_news_ids:[]}}));
 app.get('/donasi',c=>c.redirect(crowdfundingUrl,302));
@@ -215,7 +216,7 @@ app.post('/api/admin/notifications/provider-check',async c=>{
 app.get('/api/admin/dashboard',async c=>{
  const sql=db(c.env),m=c.get('member'),id=m.school_id;
  const [units,staff,students,posts,kb,cycles,applications,pages,settings]=await Promise.all([
- sql`SELECT * FROM schools WHERE (${id}::text IS NULL OR id=${id}) ORDER BY name`,
+ sql`SELECT u.*,ss.content->'school_media'->u.id->>'logo_url' AS logo_url,ss.content->'school_media'->u.id->>'photo_url' AS photo_url FROM schools u LEFT JOIN site_settings ss ON ss.id='foundation' WHERE (${id}::text IS NULL OR u.id=${id}) ORDER BY u.name`,
  sql`SELECT e.id,e.school_id,e.name,e.position,e.status,e.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=e.id AND a.school_id=e.school_id AND a.purpose='employee_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM employees e WHERE e.archived_at IS NULL AND (${id}::text IS NULL OR e.school_id=${id}) ORDER BY e.created_at DESC LIMIT 200`,
  sql`SELECT s.id,s.school_id,s.name,s.class_name,s.status,s.created_at,(SELECT a.id FROM media_assets a WHERE a.target_id=s.id AND a.school_id=s.school_id AND a.purpose='student_photo' AND a.status='ready' ORDER BY a.created_at DESC LIMIT 1) AS profile_photo_id FROM students s WHERE s.archived_at IS NULL AND (${id}::text IS NULL OR s.school_id=${id}) ORDER BY s.created_at DESC LIMIT 200`,
  sql`SELECT * FROM posts WHERE (${id}::text IS NULL OR school_id=${id}) ORDER BY updated_at DESC LIMIT 100`,
@@ -227,8 +228,17 @@ app.get('/api/admin/dashboard',async c=>{
  ]);return c.json({member:m,schools:units,employees:staff,students,posts,knowledge:kb,cycles,applications,pages,settings});
 });
 app.post('/api/admin/schools',async c=>{const m=c.get('member');if(m.role!=='foundation_admin')return error(c,'Akses yayasan diperlukan.',403);
- const p=await data(c,z.object({id:z.string().regex(/^[a-z0-9-]{2,80}$/),name:limit(100),level:z.enum(['RA','SD / MI','SMP','Lainnya']),location:limit(150),website:url,description:z.string().max(1500).optional()}));if(!p.success)return error(c,'Data sekolah tidak valid.');const d=p.data;
- const sql=db(c.env);await sql`INSERT INTO schools(id,name,level,location,website,description) VALUES(${d.id},${d.name},${d.level},${d.location},${d.website||null},${d.description||''}) ON CONFLICT(id) DO UPDATE SET name=excluded.name,level=excluded.level,location=excluded.location,website=excluded.website,description=excluded.description`;await audit(sql,m,'school.save',d.id);return c.json({ok:true})});
+ const p=await data(c,z.object({id:z.string().regex(/^[a-z0-9-]{2,80}$/),name:limit(100),level:z.enum(['RA','SD / MI','SMP','Lainnya']),location:limit(150),website:url,description:z.string().max(1500).optional(),media:schoolMediaSchema.optional()}));if(!p.success)return error(c,'Data sekolah tidak valid.');const d=p.data;
+ if(d.media&&!(await Promise.all([d.media.logo_url,d.media.photo_url].map(v=>mediaReferenceAllowed(c.env,v,'brand',null)))).every(Boolean))return error(c,'Logo atau foto tidak valid. Unggah gambar melalui dashboard.',403);
+ const sql=db(c.env);
+ const save=sql`INSERT INTO schools(id,name,level,location,website,description) VALUES(${d.id},${d.name},${d.level},${d.location},${d.website||null},${d.description||''}) ON CONFLICT(id) DO UPDATE SET name=excluded.name,level=excluded.level,location=excluded.location,website=excluded.website,description=excluded.description`;
+ const log=sql`INSERT INTO audit_log(actor,action,target) VALUES(${m.userId},'school.save',${d.id})`;
+ if(d.media){
+  const patch=JSON.stringify({[d.id]:d.media}),initial=JSON.stringify({...defaultSettings,school_media:{[d.id]:d.media}});
+  // Update only this school's media key; preserve other units and other settings.
+  await sql.transaction([save,sql`INSERT INTO site_settings(id,content) VALUES('foundation',${initial}::jsonb) ON CONFLICT(id) DO UPDATE SET content=jsonb_set(site_settings.content,'{school_media}',(CASE WHEN jsonb_typeof(site_settings.content->'school_media')='object' THEN site_settings.content->'school_media' ELSE '{}'::jsonb END)||${patch}::jsonb,true),updated_at=now()`,log]);
+ }else await sql.transaction([save,log]);
+ return c.json({ok:true})});
 // Paginated staff directory: school access is enforced on every query.
 app.get('/api/admin/people/employees',async c=>{
  const m=c.get('member'),school=c.req.query('school_id')||m.school_id||null;

@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {Search,School as SchoolIcon,MapPin,ArrowUpRight,ArrowRight,BookOpen,GraduationCap,Shapes,ChevronDown,X} from 'lucide-react';
 import type {School} from '../lib/content';
+import {mediaId} from '../lib/mediaProtocol';
 import './school-directory.css';
 
 const levels=[
@@ -39,9 +40,10 @@ export default function Directory({initial}:{initial:School[]}) {
   </div>
   <div className="school-result-summary" role="status">Menampilkan <strong>{shown.length} dari {results.length}</strong> unit sekolah</div>
   <div className="school-directory-grid">
-   {shown.map(s=>{const level=levelFor(s.level);return <article className={'school-unit-card school-unit-'+level.theme} key={s.id}>
+   {shown.map(s=>{const level=levelFor(s.level),logo=mediaId(s.logo_url),photo=mediaId(s.photo_url);return <article className={'school-unit-card school-unit-'+level.theme} key={s.id}>
+    {photo&&<div className="school-unit-photo"><img src={s.photo_url!} alt={'Foto '+s.name} loading="lazy" decoding="async" onError={e=>{e.currentTarget.parentElement!.hidden=true}}/></div>}
     <div className="school-unit-content">
-     <div className="school-unit-symbol"><level.icon size={26} strokeWidth={1.7}/></div>
+     <div className={'school-unit-symbol'+(logo?' school-unit-logo':'')}><level.icon size={26} strokeWidth={1.7}/>{logo&&<img src={s.logo_url!} alt={'Logo '+s.name} loading="lazy" decoding="async" onError={e=>{e.currentTarget.hidden=true}}/>}</div>
      <div className="school-unit-info"><span className="school-unit-level">{level.id==='Lainnya'?s.level:level.name}</span><h3>{s.name}</h3><p><MapPin size={14} aria-hidden="true"/><span>{s.location||'Lokasi belum tersedia'}</span></p></div>
     </div>
     <div className="school-unit-actions"><a className="school-unit-ppdb" href={'/ppdb/?school='+encodeURIComponent(s.id)} aria-label={'Info PPDB '+s.name}>Info PPDB <ArrowRight size={15}/></a>{s.website&&<a className="school-unit-site" href={s.website} target="_blank" rel="noreferrer" aria-label={'Website '+s.name}>Website <ArrowUpRight size={15}/></a>}</div>
