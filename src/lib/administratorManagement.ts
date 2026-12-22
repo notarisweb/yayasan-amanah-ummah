@@ -19,7 +19,7 @@ export const adminEditSchema=z.strictObject({user_id:userId,name,role,school_id:
 export const adminStatusSchema=z.strictObject({user_id:userId,enabled:z.boolean()});
 export const adminRenewSchema=z.strictObject({user_id:userId});
 export const ADMIN_MUTATION_LOCK=208421791;
-// A dedicated transaction lock serializes admin changes across concurrent requests.
+// A dedicated transaction lock serializes existing-account mutations and activation.
 // Re-check the acting administrator after the lock, not just in HTTP middleware.
 async function invitation(){
  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -44,10 +44,11 @@ export function registerAdministratorManagement(app:App,rate:(c:any,scope:string
   const p=await parse(c,adminInviteSchema);if(!p.success)return err(c,'Nama, email, peran, dan unit wajib valid.');
   if(!await rate(c,'administrator-invite',20,3600))return err(c,'Terlalu banyak undangan. Coba lagi nanti.',429);
   const d=p.data,sql=db(c.env),id=crypto.randomUUID(),accountId=crypto.randomUUID(),{token,hash}=await invitation();
-  const [,rows]=await sql.transaction([
-   sql`SELECT pg_advisory_xact_lock(${ADMIN_MUTATION_LOCK}::bigint)`,
-   sql`WITH actor AS (
-    SELECT user_id FROM memberships WHERE user_id=${m.userId} AND role='foundation_admin' AND enabled
+  // A single atomic statement avoids a separate batch/lock query. Lock the
+  // actor's membership so a concurrent disable or demotion must serialize
+  // with invitation creation, while unique email constraints prevent races.
+  const rows=await sql`WITH actor AS (
+    SELECT user_id FROM memberships WHERE user_id=${m.userId} AND role='foundation_admin' AND enabled FOR UPDATE
    ), u AS (
     INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt")
     SELECT ${id},${d.name},${d.email},false,now(),now() FROM actor
@@ -64,8 +65,7 @@ export function registerAdministratorManagement(app:App,rate:(c:any,scope:string
     SELECT a.id,'admin-activation:v1',${hash},now()+interval '24 hours',now(),now() FROM a JOIN member ON member.user_id=a."userId" RETURNING "expiresAt"
    ), logged AS (
     INSERT INTO audit_log(actor,action,target) SELECT ${m.userId},'administrator.invite',user_id FROM member RETURNING id
-   ) SELECT "expiresAt" AS expires_at FROM v`
-  ]);
+   ) SELECT "expiresAt" AS expires_at FROM v`;
   if(!rows.length)return err(c,'Undangan gagal: email sudah digunakan, unit tidak aktif, atau akses Anda berubah. Gunakan email administrator yang belum terdaftar.',409);
   return c.json({ok:true,activationUrl:link(c.req.url,token),expiresAt:rows[0].expires_at},201);
  });

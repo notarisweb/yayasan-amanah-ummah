@@ -64,3 +64,33 @@ test('administrator state differentiates disabled, activated, valid invite, and 
  assert.equal(administratorState({...a,invitation_expires_at:null},now),'expired');
  assert.equal(administratorState({...a,invitation_expires_at:'2026-12-20T12:00:00Z'},now),'expired');
 });
+
+test('invite atomically checks and locks acting membership, inserts records and audit in one database request',async()=>{
+ const {neonConfig}=await import('@neondatabase/serverless');
+ const original=neonConfig.fetchFunction;let requests=0;
+ const app=new Hono();
+ app.use('*',async(c,next)=>{c.set('member',{role:'foundation_admin',userId:'actor',school_id:null});await next()});
+ registerAdministratorManagement(app,async()=>true);
+ try{
+  neonConfig.fetchFunction=async(_url,init)=>{
+   requests++;const payload=JSON.parse(init.body);
+   assert.equal(payload.queries,undefined,'invitation must not use HTTP batch');
+   assert.match(payload.query,/role='foundation_admin' AND enabled FOR UPDATE/);
+   assert.match(payload.query,/INSERT INTO "user"/);
+   assert.match(payload.query,/INSERT INTO "account"/);
+   assert.match(payload.query,/INSERT INTO memberships/);
+   assert.match(payload.query,/INSERT INTO "verification"/);
+   assert.match(payload.query,/INSERT INTO audit_log/);
+   assert.ok(payload.params.includes('admin@example.org'));
+   return Response.json({fields:[{name:'expires_at',dataTypeID:25}],rows:requests===1?[['2026-12-23T12:00:00Z']]:[]});
+  };
+  const env={DATABASE_URL:'postgresql://qa:qa@localhost/qa'};
+  const body={...roleBody,role:'foundation_admin',school_id:null};
+  const success=await app.request(endpoint+'/invite',post(body),env);
+  assert.equal(success.status,201);
+  const result=await success.json();
+  assert.match(result.activationUrl,/activate-admin\/#token=[a-f0-9]{64}$/);
+  assert.equal((await app.request(endpoint+'/invite',post(body),env)).status,409);
+  assert.equal(requests,2);
+ }finally{neonConfig.fetchFunction=original}
+});

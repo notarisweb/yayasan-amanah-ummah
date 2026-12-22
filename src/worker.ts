@@ -47,7 +47,15 @@ app.use('/api/*',async(c,next)=>{if(c.req.method!=='GET'&&c.req.method!=='HEAD')
  }await next();if(!c.res.headers.has('Cache-Control'))c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','strict-origin-when-cross-origin');});
 const requestSize=(path:string)=>/^\/api\/public\/posts\/[^/]+\/comments$/.test(path)?12000:path==='/api/admin/media/upload'?3145728:path==='/api/admin/people/students/import'?1800000:path==='/api/admin/people/employees/import'?1800000:(path==='/api/admin/people/students/update-excel'||path==='/api/admin/people/employees/update-excel')?1800000:path==='/api/admin/donations/campaigns'?200000:30000;
 app.use('/api/*',(c,next)=>bodyLimit({maxSize:requestSize(c.req.path),onError:c=>error(c,'Permintaan terlalu besar',413)})(c,next));
-app.onError((_e,c)=>error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503));
+app.onError((e,c)=>{
+ // Log only a fixed route and a validated SQLSTATE; never include SQL text,
+ // email addresses, credentials, tokens, or the original error message.
+ if(c.req.path==='/api/admin/administrators/invite'||c.req.path==='/api/activate-admin'){
+  const code=(e as {code?:unknown}).code;
+  console.error('Administrator request failed',{route:c.req.path,sqlState:typeof code==='string'&&/^[0-9A-Z]{5}$/.test(code)?code:'unknown'});
+ }
+ return error(c,'Layanan sedang tidak tersedia. Hubungi administrator.',503);
+});
 app.get('/api/health',c=>c.json({ok:true,databaseConfigured:!!c.env.DATABASE_URL,authConfigured:authReady(c.env),geminiConfigured:!!(c.env.GEMINI_API_KEY&&c.env.GEMINI_MODEL),pushConfigured:pushConfigured(c.env),mediaConfigured:!!(c.env.MEDIA_PUBLIC&&c.env.MEDIA_PRIVATE)}));
 app.get('/api/public/schools',async c=>{if(!c.env.DATABASE_URL)return c.json({schools});const rows=await db(c.env)`SELECT u.id,u.name,u.level,u.location,u.website,u.phone,u.description,ss.content->'school_media'->u.id->>'logo_url' AS logo_url,ss.content->'school_media'->u.id->>'photo_url' AS photo_url FROM schools u LEFT JOIN site_settings ss ON ss.id='foundation' WHERE u.active=true ORDER BY u.level,u.name`;return c.json({schools:rows})});
 app.get('/api/public/pages/:slug',async c=>{if(!c.env.DATABASE_URL)return c.json({page:null});const rows=await db(c.env)`SELECT title,body FROM pages WHERE slug=${c.req.param('slug')} AND status='published'`;return c.json({page:rows[0]||null})});
