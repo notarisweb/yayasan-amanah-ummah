@@ -1,0 +1,47 @@
+/* Front-page school network: compact, spacious cards with level-specific identity. */
+#sekolah .section-head{margin-bottom:22px}
+#sekolah .section-kicker{display:inline-flex;align-items:center;gap:8px}
+#sekolah .section-kicker:before{content:"";width:18px;height:3px;border-radius:3px;background:#c79e49}
+.school-directory{--school-ink:#2b2f34;--school-muted:#686d73;--school-line:#e0e3e6;min-width:0;padding:22px;background:#f5f6f7;border:1px solid #e6e7e9;border-radius:14px;color:var(--school-ink)}
+.school-directory-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.school-filters{display:flex;gap:7px;flex-wrap:wrap;min-width:0}
+.school-filters button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:7px 12px;border:1px solid #dde0e3;border-radius:7px;background:white;color:#4e5359;font-size:13px;font-weight:650;white-space:nowrap}
+.school-filters button span{font-size:11px;font-variant-numeric:tabular-nums;padding:3px 6px;min-width:22px;border-radius:5px;background:#eef0f2;color:#54595f;line-height:1.2;text-align:center}
+.school-filters button.selected{background:#303338;border-color:#303338;color:white;box-shadow:0 3px 6px #2223}
+.school-filters button.selected span{background:#52555a;color:#fff}
+.school-filters button:not(.selected):hover{border-color:#b9babd;background:#faf7ee}
+.school-search{display:flex;align-items:center;gap:9px;min-height:40px;flex:0 1 270px;max-width:100%;min-width:0;background:white;color:#777c82;border:1px solid #dde0e3;border-radius:7px;padding:8px 12px}
+.school-search:focus-within{border-color:#c7a456;box-shadow:0 0 0 3px #dfc17d33}
+.school-search input{flex:1;min-width:0;border:0;background:transparent;outline:none!important;font-size:13px;color:#34373b}
+.school-search svg{flex-shrink:0}
+.school-search button{border:0;background:none;color:#747980;display:flex;align-items:center;padding:0}
+.school-result-summary{font-size:12px;color:var(--school-muted);margin:19px 0 11px}
+.school-result-summary strong{color:#34373b;font-weight:700}
+.school-directory-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.school-unit-card{--unit-ink:#8c621b;--unit-bg:#f9f0da;--unit-line:#e3c98b;min-width:0;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:16px 16px 12px;background:white;border:1px solid var(--school-line);border-left:3px solid var(--unit-line);border-radius:9px;box-shadow:0 3px 8px #20252c06;transition:box-shadow .2s,border-color .2s,transform .2s}
+.school-unit-primary{--unit-ink:#32695e;--unit-bg:#e8f3ef;--unit-line:#99c5b8}
+.school-unit-secondary{--unit-ink:#485f86;--unit-bg:#eaf0fa;--unit-line:#a3b6d9}
+.school-unit-other{--unit-ink:#585c63;--unit-bg:#eceef0;--unit-line:#b9bec6}
+.school-unit-card:hover{border-color:var(--unit-line);box-shadow:0 6px 16px #24272c12;transform:translateY(-2px)}
+.school-unit-content{display:flex;align-items:flex-start;gap:13px;min-width:0;flex:1}
+.school-unit-symbol{display:grid;place-items:center;flex:0 0 47px;height:47px;border-radius:9px;background:var(--unit-bg);color:var(--unit-ink)}
+.school-unit-info{flex:1;min-width:0;display:grid;gap:5px;padding-top:1px}
+.school-unit-level{font-size:10px;letter-spacing:.035em;font-weight:700;color:var(--unit-ink);line-height:1.3}
+.school-unit-info h3{font-size:16px;letter-spacing:-.025em;font-weight:750;line-height:1.3;color:var(--school-ink);margin:0;overflow-wrap:anywhere}
+.school-unit-info p{font-size:12px;color:var(--school-muted);display:flex;gap:5px;align-items:flex-start;line-height:1.4;margin:2px 0 0}
+.school-unit-info p svg{flex-shrink:0;margin-top:1px}
+.school-unit-actions{margin-top:16px;padding-top:11px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #eceef0}
+.school-unit-actions a{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;font-size:12px;font-weight:650;border-radius:6px;padding:7px 10px;line-height:1.3}
+.school-unit-ppdb{background:#f7f0df;border:1px solid #e9d5a5;color:#654a1a}
+.school-unit-ppdb:hover{background:#f1e3bf;border-color:#d5b979}
+.school-unit-site{color:#52575d;padding-right:0!important}
+.school-unit-site:hover{color:#302c23;background:#f5f5f5}
+.school-directory-footer{display:flex;justify-content:center;margin-top:20px}
+.school-more{display:inline-flex;align-items:center;gap:8px;min-height:42px;border:1px solid #cfd2d5;background:white;color:#35383d;border-radius:7px;padding:10px 18px;font-weight:700;font-size:13px}
+.school-more:hover{background:#303338;color:white;border-color:#303338}
+.school-more .is-open{transform:rotate(180deg)}
+.school-directory-empty{display:grid;justify-items:center;gap:10px;padding:25px;color:var(--school-muted);font-size:14px;text-align:center}
+.school-directory-empty button{border:0;background:none;color:#806020;text-decoration:underline}
+@media(max-width:900px){.school-directory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.school-directory{padding:17px}.school-search{flex:1 1 200px}}
+@media(max-width:560px){.school-directory{padding:12px;border-radius:10px}.school-directory-toolbar{gap:10px}.school-filters{gap:5px}.school-filters button{padding:7px 8px;gap:5px;font-size:12px;min-height:38px}.school-filters button svg{display:none}.school-search{flex-basis:100%}.school-directory-grid{grid-template-columns:1fr;gap:9px}.school-unit-card{padding:13px 12px 10px}.school-unit-actions{margin-top:12px}.school-unit-info h3{font-size:15px}.school-result-summary{margin:14px 0 9px}.school-directory-footer{margin-top:14px}.school-more{width:100%;justify-content:center}}
+@media(prefers-reduced-motion:reduce){.school-unit-card{transition:none}.school-unit-card:hover{transform:none}}
