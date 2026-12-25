@@ -173,8 +173,9 @@ body:not(.admin-body) .footer a{width:fit-content;max-width:100%;transition:colo
 body:not(.admin-body) .footer a:hover{color:#575757;text-decoration:underline;text-underline-offset:3px}
 body:not(.admin-body) .footer .footer-grid>div:nth-child(2){padding-left:clamp(0px,1.5vw,25px);border-left:1px solid #e5e5e5}
 body:not(.admin-body) .footer .footer-grid>div:last-child{padding:17px 19px 13px;margin:-14px 0 0;background:#ffffffa6;border:1px solid #e6e6e6;border-radius:14px;box-shadow:0 8px 22px -16px #51515150}
-body:not(.admin-body) .footer .foot-bottom{border-top:1px solid #dedede;margin-top:30px;padding-top:16px;gap:14px;align-items:center;color:#676767;font-size:12px}
+body:not(.admin-body) .footer .foot-bottom{border-top:1px solid #dedede;margin-top:30px;padding-top:16px;gap:14px;align-items:center;flex-wrap:wrap;color:#676767;font-size:12px}
 body:not(.admin-body) .footer .foot-bottom a{color:#636363;font-size:12px;margin:0}
+body:not(.admin-body) .footer .foot-bottom .footer-credit{font-weight:600;text-decoration:underline;text-decoration-color:#b5b5b5;text-underline-offset:3px}
 @media(max-width:680px){
  .editorial-home .contribution .cta{padding:27px 24px;border-radius:17px}
  .editorial-home .contribution .cta::after{right:-235px;top:-170px}
