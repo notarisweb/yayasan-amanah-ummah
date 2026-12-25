@@ -16,7 +16,7 @@ function Card({c,home=false}:{c:Campaign;home?:boolean}){
   return <article className="donation-card">
     <a className="donation-card-action" href={base+'/campaign/'+encodeURIComponent(c.slug)}>
       <div className="donation-card-media">
-        {!bad&&src?<>{home&&<img className="donation-cover-ambient" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>}<img className="donation-cover" src={src} alt={c.title} loading="lazy" decoding="async" onError={onImageError}/></>:<div className="donation-image-fallback"><HeartHandshake size={48}/></div>}
+        {!bad&&src?<img className="donation-cover" src={src} alt={c.title} loading="lazy" decoding="async" onError={onImageError}/>:<div className="donation-image-fallback"><HeartHandshake size={48}/></div>}
       </div>
       <div className="donation-card-copy">
         <span className={'donation-tag '+(c.status==='closed'?'ended':'')}>{c.status==='closed'?'Berakhir':c.category}</span>

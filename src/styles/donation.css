@@ -6,13 +6,12 @@
 .donation-form .donor-consent input{width:17px;height:17px;flex:0 0 auto;margin-top:2px;accent-color:#1d6650}
 
 
-/* Compact editorial donation cards. Preserve each campaign's artwork rather than cropping its text. */
+/* Compact editorial donation cards use the campaign banners' 16:9 ratio without side gaps. */
 .donation-home .donation-grid{gap:clamp(14px,1.6vw,22px)}
 .donation-home .donation-card{border-radius:14px;box-shadow:0 3px 15px #171d2210}
 .donation-home .donation-card:hover{transform:translateY(-2px);box-shadow:0 8px 22px #171d221a}
-body:not(.admin-body) .donation-home .donation-card-media{aspect-ratio:1.9;background:#e9ecef;isolation:isolate}
-.donation-home .donation-card-media .donation-cover-ambient{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(22px) saturate(.8);transform:scale(1.2);opacity:.78;pointer-events:none}
-.donation-home .donation-card-media .donation-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;z-index:1}
+body:not(.admin-body) .donation-home .donation-card-media{aspect-ratio:16/9}
+.donation-home .donation-card-media .donation-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
 body:not(.admin-body) .donation-card-copy .donation-tag{position:static;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;border-radius:6px;background:#f3f4f5;color:#3b3e42;font-size:11px;line-height:1.3;padding:4px 8px;margin:0 0 6px;box-shadow:none}
 body:not(.admin-body) .donation-card-copy .donation-tag.ended{background:#f1f1f2;color:#585b60}
 .donation-home .donation-card-copy{padding:14px 16px 12px}
